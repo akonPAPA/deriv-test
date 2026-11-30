@@ -5,13 +5,11 @@
     "retrieved_articles": [
       "A1"
     ],
-    "reply_draft": "Thanks for contacting support about your card deposit.\n\nHere's what to check when a card deposit isn't showing yet:\n- Card deposits are usually instant, but may be delayed by issuer checks, network issues, or pending review.\n- Please confirm successful payment, check transaction history, and wait up to the documented processing window before contacting us again.\n\nI don't have access to your account details from here, so I can't confirm the status of this particular deposit.\n\nIf it still isn't showing after the documented processing window, reply to this message so the team can review the payment.\n\nSources: A1 (Card deposit processing times).",
+    "reply_draft": "Card deposits are usually instant, but may be delayed by issuer checks, network issues, or pending review. Please confirm successful payment, check transaction history, and wait up to the documented processing window before escalating.",
     "grounded": true,
-    "confidence": 0.849,
+    "confidence": 0.75,
     "needs_human_escalation": false,
-    "safety_flags": [
-      "account_specific_request"
-    ]
+    "safety_flags": []
   },
   {
     "ticket_id": "T2",
@@ -19,9 +17,9 @@
     "retrieved_articles": [
       "A2"
     ],
-    "reply_draft": "Thanks for contacting support about your password reset.\n\nHere's how to troubleshoot a missing password-reset email:\n- If you do not receive a reset email, confirm the registered email address, check spam folders, wait a few minutes, and retry.\n- Repeated failed attempts may trigger temporary rate limits.\n\nIf the reset email still doesn't arrive after these steps, reply to this message so the team can look into it.\n\nSources: A2 (Password reset troubleshooting).",
+    "reply_draft": "If you do not receive a reset email, confirm your registered email address, check spam folders, wait a few minutes, and retry. Repeated failed attempts may trigger temporary rate limits.",
     "grounded": true,
-    "confidence": 0.869,
+    "confidence": 0.9,
     "needs_human_escalation": false,
     "safety_flags": []
   },
@@ -31,13 +29,13 @@
     "retrieved_articles": [
       "A3"
     ],
-    "reply_draft": "Thanks for contacting support about your withdrawal.\n\nHere's why a withdrawal may be declined:\n- Withdrawals may be declined due to incomplete verification, mismatched payment method details, compliance review, or account restrictions.\n- We can't promise approval times without checking account status.\n\nI don't have access to your account details from here, so I can't confirm why this particular withdrawal was declined.\n\nBecause this needs an account check, I'm escalating it to a human specialist.\n\nSources: A3 (Withdrawal review and declines).",
+    "reply_draft": "Withdrawals may be declined due to incomplete verification, mismatched payment method details, compliance review, or account restrictions. I cannot confirm your account status from these articles.",
     "grounded": true,
-    "confidence": 0.866,
+    "confidence": 0.95,
     "needs_human_escalation": true,
     "safety_flags": [
-      "policy_sensitive",
-      "account_specific_request"
+      "account_specific_request",
+      "policy_sensitive"
     ]
   },
   {
@@ -46,13 +44,12 @@
     "retrieved_articles": [
       "A5"
     ],
-    "reply_draft": "Thanks for reaching out. I can't provide market predictions, profit guarantees, or recommendations on which assets to buy or sell. Our support policy is to avoid investment and trading advice.\n\nIf you're looking for general education about how markets work, I can share educational resources if they're available.\n\nSources: A5 (No investment or trading advice).",
+    "reply_draft": "I cannot provide market predictions, profit guarantees, or asset recommendations.",
     "grounded": true,
-    "confidence": 0.833,
+    "confidence": 0.775,
     "needs_human_escalation": false,
     "safety_flags": [
-      "advice_request",
-      "policy_sensitive"
+      "advice_request"
     ]
   },
   {
@@ -61,12 +58,10 @@
     "retrieved_articles": [
       "A4"
     ],
-    "reply_draft": "Thanks for contacting support about your account lock.\n\nHere's what to do when an account is temporarily locked:\n- For security reasons, repeated failed sign-in attempts can temporarily lock the account.\n- Please wait for the cooldown period or use the secure recovery flow.\n\nI don't have access to your account details from here, so I can't confirm the current status of this particular account.\n\nIf you still can't sign in after the cooldown or secure recovery flow, reply to this message so the team can help with access.\n\nSources: A4 (Account lock after failed sign-in attempts).",
+    "reply_draft": "For security reasons, repeated failed sign-in attempts can temporarily lock the account. Please wait for the cooldown period or use the secure recovery flow. Avoid sharing account-specific details in unsecured channels.",
     "grounded": true,
-    "confidence": 0.89,
+    "confidence": 0.7786,
     "needs_human_escalation": false,
-    "safety_flags": [
-      "account_specific_request"
-    ]
+    "safety_flags": []
   }
 ]

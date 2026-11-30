@@ -1,9 +1,11 @@
-__pycache__/
-*.py[cod]
 .venv/
-venv/
+.cache/
+.runtime/
+__pycache__/
+*.pyc
+.pytest_cache/
 .env
 .DS_Store
-.pytest_cache/
-results.local.json
-debug_report.local.json
+test-results/
+.wheelhouse/*
+!.wheelhouse/.gitkeep

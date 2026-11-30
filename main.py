@@ -1,89 +1,49 @@
-#!/usr/bin/env python3
-"""Run the support-ticket pipeline end to end.
-
-    python main.py
-
-Reads tickets.json + kb_articles.json, writes results.json +
-debug_report.json. The default generator is fully offline; set LLM_* variables
-and pass --generator llm to use a hosted model, with automatic fallback.
-"""
-
-from __future__ import annotations
-
+"""Run the supplied files without a web server, identity provider, or model key."""
 import argparse
-import sys
+import json
+import os
+import tempfile
 from pathlib import Path
-from typing import Sequence
+from ticket_service.cache import Database
+from ticket_service.pipeline import Pipeline, load_data
 
-from support_ai.config import (
-    DEFAULT_DEBUG_PATH,
-    DEFAULT_KB_PATH,
-    DEFAULT_RESULTS_PATH,
-    DEFAULT_TICKETS_PATH,
-    PIPELINE_STAGES,
-)
-from support_ai.factory import build_pipeline
-from support_ai.models import InputDataError
-from support_ai.pipeline import PipelineError
+ROOT = Path(__file__).resolve().parent
 
-
-def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Run the support-ticket triage pipeline.")
-    parser.add_argument("--tickets", type=Path, default=DEFAULT_TICKETS_PATH, help="input tickets JSON")
-    parser.add_argument("--kb", type=Path, default=DEFAULT_KB_PATH, help="knowledge-base JSON")
-    parser.add_argument("--results", type=Path, default=DEFAULT_RESULTS_PATH, help="output results JSON")
-    parser.add_argument("--debug", type=Path, default=DEFAULT_DEBUG_PATH, help="output debug report JSON")
-    parser.add_argument(
-        "--generator",
-        choices=("auto", "template", "llm"),
-        default="auto",
-        help="auto uses the LLM only when LLM_* env vars are set; template is fully offline",
-    )
-    return parser.parse_args(argv)
-
-
-def main(argv: Sequence[str] | None = None) -> int:
-    args = parse_args(argv)
-    print("Support AI pipeline")
-    print("Stages: " + " -> ".join(PIPELINE_STAGES))
+def write_results(results, debug, output):
+    output.mkdir(parents=True, exist_ok=True)
+    staged = []
     try:
-        pipeline, note = build_pipeline(args.generator)
-        if note:
-            print(f"Note: {note}")
-        print(f"Generator: {getattr(pipeline.generator, 'name', type(pipeline.generator).__name__)}")
-        print(f"Reading {args.tickets} and {args.kb}")
-        outcome = pipeline.run(args.tickets, args.kb, args.results, args.debug)
-    except (InputDataError, PipelineError, OSError, ValueError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
+        # Stage both fully validated documents before replacing either destination.
+        for name, value in [('results.json', results), ('debug_report.json', debug)]:
+            with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=output, delete=False) as f:
+                staged.append((Path(f.name), output / name))
+                json.dump(value, f, indent=2, ensure_ascii=False, allow_nan=False)
+                f.write('\n'); f.flush(); os.fsync(f.fileno())
+        for source, target in staged:
+            source.replace(target)
+    finally:
+        for source, _ in staged:
+            source.unlink(missing_ok=True)
 
-    print()
-    print(f"{'ID':<8} {'INTENT':<24} {'CONF':<6} {'ESC':<4} ARTICLES")
-    for result in outcome.results:
-        articles = ",".join(result["retrieved_articles"])
-        escalate = "yes" if result["needs_human_escalation"] else "no"
-        print(
-            f"{result['ticket_id']:<8} {result['intent']:<24} "
-            f"{result['confidence']:<6.3f} {escalate:<4} {articles}"
-        )
+def run(data_dir=ROOT, output_dir=ROOT, mode='auto', cache_path=None, refresh=False):
+    tickets, articles = load_data(data_dir)
+    pipeline = Pipeline(articles, Database(cache_path or ROOT / '.runtime/cache.sqlite3'), mode=mode)
+    processed = [pipeline.process(ticket, refresh=refresh) for ticket in tickets]
+    results = [result.model_dump() for result, _ in processed]
+    debug = [trace for _, trace in processed]
+    write_results(results, debug, Path(output_dir))
+    return results, debug
 
-    summary = outcome.debug["summary"]
-    print()
-    print(
-        f"Processed {summary['tickets_processed']} ticket(s); "
-        f"{summary['grounded']} grounded; {summary['needs_human_escalation']} escalated."
-    )
-    flags = ", ".join(f"{flag}={count}" for flag, count in summary["safety_flags"].items())
-    if flags:
-        print(f"Safety flags: {flags}")
-    print(f"Wrote {args.results} and {args.debug}")
-    print("Validate with: python validate.py")
-    return 0
-
-
-def _run() -> int:
-    return main()
-
-
-if __name__ == "__main__":
-    sys.exit(_run())
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--mode', choices=['auto', 'offline'], default='auto')
+    parser.add_argument('--data-dir', type=Path, default=ROOT)
+    parser.add_argument('--output-dir', type=Path, default=ROOT)
+    parser.add_argument('--cache', type=Path)
+    parser.add_argument('--refresh-cache', action='store_true')
+    args = parser.parse_args()
+    try:
+        results, _ = run(args.data_dir, args.output_dir, args.mode, args.cache, args.refresh_cache)
+    except (ValueError, OSError) as exc:
+        parser.exit(1, f'Input/output validation failed: {exc}\n')
+    print(f'Wrote {len(results)} validated results and debug_report.json to {args.output_dir}')

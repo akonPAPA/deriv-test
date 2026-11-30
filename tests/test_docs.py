@@ -1,39 +1,22 @@
-"""Documentation-as-code tests: structure, links, requirements IDs and evidence."""
-
-from __future__ import annotations
-
-import unittest
-
-from scripts import check_docs
+from tools.check_docs import ROOT, check
 
 
-class DocumentationTests(unittest.TestCase):
-    def test_documentation_check_passes(self) -> None:
-        problems = check_docs.run_checks()
-        self.assertEqual(problems, [], "\n".join(problems))
-
-    def test_required_document_set_exists(self) -> None:
-        problems = check_docs.check_required_files()
-        self.assertEqual(problems, [])
-
-    def test_adr_indexes_and_structure(self) -> None:
-        problems = check_docs.check_adrs()
-        self.assertEqual(problems, [])
-        adr_files = sorted(check_docs.ADR_DIR.glob("[0-9][0-9][0-9][0-9]-*.md"))
-        self.assertGreaterEqual(len(adr_files), 8)
-
-    def test_markdown_links_and_anchors_resolve(self) -> None:
-        problems = check_docs.check_links()
-        self.assertEqual(problems, [], "\n".join(problems))
-
-    def test_requirements_matrix_contains_all_ids(self) -> None:
-        problems = check_docs.check_requirements_matrix()
-        self.assertEqual(problems, [])
-
-    def test_test_report_contains_evidence_sections(self) -> None:
-        problems = check_docs.check_test_report()
-        self.assertEqual(problems, [])
+def test_repository_documentation_links():
+    assert check(ROOT) == []
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_checker_detects_broken_link_and_repository_escape(tmp_path):
+    (tmp_path / 'README.md').write_text('[missing](missing.md)\n[escape](../secret.txt)\n')
+    errors = check(tmp_path, require_pages=False)
+    assert len(errors) == 2
+    assert any('missing target' in error for error in errors)
+    assert any('escapes repository' in error for error in errors)
+
+
+def test_checker_accepts_encoded_local_paths_and_ignores_examples(tmp_path):
+    (tmp_path / 'file with spaces.md').write_text('example')
+    (tmp_path / 'README.md').write_text(
+        '[local](file%20with%20spaces.md#heading)\n'
+        '[remote](https://example.test/nonexistent)\n'
+        '[anchor](#local)\n```markdown\n[example](not-a-real-file.md)\n```\n')
+    assert check(tmp_path, require_pages=False) == []

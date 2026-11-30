@@ -1,0 +1,17 @@
+$ /usr/local/bin/python tools/check_docs.py
+Documentation check: 0 error(s). External URLs and anchors are not checked.
+
+$ /usr/local/bin/python main.py --mode offline --output-dir /tmp/support-validation-k3w8c50_/results --cache /tmp/support-validation-k3w8c50_/cache.sqlite3
+Wrote 5 validated results and debug_report.json to /tmp/support-validation-k3w8c50_/results
+
+$ /usr/local/bin/python validate.py
+Artifacts valid: 5 tickets. Offline reproducibility passed.
+.......................................................................  [100%]
+=============================== warnings summary ===============================
+tests/test_auth.py:5
+  /app/tests/test_auth.py:5: AuthlibDeprecationWarning: authlib.jose module is deprecated, please use joserfc instead.
+  It will be compatible before version 2.0.0.
+    from authlib.jose import JsonWebKey, JsonWebToken
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+71 passed, 1 warning in 2.82s

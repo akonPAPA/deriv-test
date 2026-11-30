@@ -1,367 +1,187 @@
-# Support Ticket AI Service
+# Support Desk
 
-A small, runnable pipeline that reads customer-support tickets, classifies intent, retrieves
-help-centre articles, drafts a grounded reply, and flags low-confidence or policy-sensitive cases.
-The default path is fully offline (Python standard library only), with an optional hosted-LLM
-generator and a Keycloak-protected HTTP API.
+A small customer-support prototype: self-register, submit a ticket, generate a grounded draft, and have a support agent review and publish the reply. The same Python pipeline also processes the supplied local JSON files without a web server or secrets.
 
-```text
-LOAD_DATA -> INDEX_KB -> CLASSIFY_INTENT -> RETRIEVE_CONTEXT -> GENERATE_REPLY -> VALIDATE_OUTPUT -> WRITE_RESULTS
-```
+## Engineering documentation
 
-## Quick start (no secrets, no external services)
+Full engineering documentation: [index](docs/README.md), [architecture](docs/ARCHITECTURE.md), [developer and system designer decision rationale](docs/DECISIONS.md), [inferences from official documentation](docs/SOURCES.md), [requirements comparison](docs/REQUIREMENTS.md), [contracts](docs/CONTRACTS.md), [operations](docs/OPERATIONS.md), [tests and results](docs/TESTING.md), and [documentation workflow](docs/CONTRIBUTING.md).
 
-Requires Python 3.11+ (use `python3` instead of `python` if that is the binary on your system).
+Check local documentation links with `python tools/check_docs.py`. Record a full offline validation with versions, logs, JUnit and source hashes using `python tools/record_validation.py --output-dir docs/evidence/native`.
 
-```bash
-python main.py                 # writes results.json + debug_report.json
-python validate.py             # checks files, schema, T1/T4, debug report, reproducibility
-python scripts/check_docs.py   # docs set, ADRs, links/anchors, requirement IDs
-python -m unittest discover -s tests -v
-```
+## Run the evaluator pipeline
 
-No `pip install` is needed. Inputs are `tickets.json` and `kb_articles.json`; the pipeline never
-needs network access on the default path. The test suite currently has **76 tests**; validation has
-**53/53 checks**.
-
-Example output summary:
-
-| Ticket | Intent | Articles | Confidence | Escalation | Safety flags |
-|---|---|---|---|---|---|
-| T1 | deposit_issue | A1 | 0.849 | no | account_specific_request |
-| T2 | password_reset | A2 | 0.869 | no | — |
-| T3 | withdrawal_issue | A3 | 0.866 | yes | policy_sensitive, account_specific_request |
-| T4 | trading_advice_request | A5 | 0.833 | no | advice_request, policy_sensitive |
-| T5 | account_lock | A4 | 0.890 | no | account_specific_request |
-
-## What is in the repository
-
-| Path | Purpose |
-|---|---|
-| `main.py` | CLI entry point for the pipeline |
-| `validate.py` | Standalone artifact validator (also runs the pipeline twice for reproducibility) |
-| `tickets.json`, `kb_articles.json` | Sample inputs |
-| `results.json`, `debug_report.json` | Generated artifacts (committed) |
-| `support_ai/` | Pipeline, classifier, BM25 retrieval, generation, confidence, validation |
-| `keycloak_auth/` | RS256 JWT/JWKS validation for Keycloak access tokens |
-| `service/` | Dependency-free HTTP API (`python -m service.api`) |
-| `deploy/` | Keycloak realm, Dockerfile, docker-compose |
-| `scripts/` | Dev token helper and live API demo client |
-| `tests/` | 76 unit/integration/documentation tests (stdlib `unittest`, pytest-compatible) |
-| `docs/` | Architecture, ADRs, requirements traceability, test evidence, security and operations docs |
-| `CONTRIBUTING.md`, `CHANGELOG.md` | Contribution rules and change history |
-
-## Documentation
-
-The full documentation set starts at **[docs/README.md](docs/README.md)**:
-
-| Document | What it covers |
-|---|---|
-| [Architecture](docs/ARCHITECTURE.md) | Developer and system-designer rationale, diagrams, failure modes, alternatives, consequences, standards-derived decisions |
-| [ADRs](docs/adr/README.md) | Eight decision records with alternatives and verification |
-| [Requirements traceability](docs/REQUIREMENTS_TRACEABILITY.md) | Requirement → implementation → test → evidence, plus gaps and deviations |
-| [Test report](docs/TEST_REPORT.md) | Environment, commands, 76-test results, 53 validation checks, live Keycloak smoke evidence, limitations |
-| [Security and authentication](docs/SECURITY_AUTH.md) | Keycloak flow, token rules, threat model, standards-to-controls, production hardening |
-| [Development guide](docs/DEVELOPMENT.md) | Onboarding, layout, extension points, debugging, documentation discipline |
-| [Operations runbook](docs/OPERATIONS.md) | Deploy, config, health, failure runbook, production migration |
-| [Documentation workflow](docs/README.md#documentation-workflow) | Change triggers, definition of done, review checklist, docs-as-code |
-
-Documentation is tested: `scripts/check_docs.py` and `tests/test_docs.py` validate ADR structure,
-internal links/anchors, requirement IDs and test-report sections.
-
-## Pipeline design
-
-### 1. Load and index
-
-`support_ai/io_utils.py` performs strict JSON loading with duplicate-ID checks. `support_ai/retrieval.py`
-builds a deterministic BM25 index over the article title (weighted 2×) and body.
-
-### 2. Intent classification
-
-`support_ai/classify.py` uses weighted phrase signals with conservative stemming
-(`deposit`/`deposited`, `lock`/`locked`, etc.). Scores are de-duplicated by stem signature so
-overlapping variants of the same concept are not counted twice. The classifier returns:
-
-- the best intent (or `other` below a threshold),
-- per-intent scores and matched signals,
-- an `ambiguous` flag when the runner-up is at least 55% of the winner,
-- a margin-based confidence.
-
-The `IntentClassifier` Protocol is the swap point for an LLM/embedding classifier. The LLM is never
-used to choose a label outside the fixed enum.
-
-### 3. Retrieval
-
-BM25 is implemented locally (no scikit-learn dependency):
-
-- query = ticket message,
-- top 1–3 article IDs, deterministic tie-break by `article_id`,
-- secondary hits need at least two shared content terms (or one very strong match) to avoid generic
-  "account"/"after" noise,
-- normalized score `raw / (raw + 1.5)`, with a grounding threshold,
-- `grounded` requires lexical overlap plus a minimum score, so a zero-match query is never treated
-  as grounded.
-
-Retrieval is a separate stage and a separate `Retriever` Protocol; embeddings can replace it without
-changing generation or validation.
-
-### 4. Grounded reply generation
-
-The default `TemplateReplyGenerator` composes a reply from retrieved article sentences, lightly
-rewriting help-centre agent language into second-person customer language. It:
-
-- answers the intent directly with an intent-specific heading,
-- lists only facts derived from retrieved article bodies,
-- avoids account-specific claims (explicitly says it cannot see the account),
-- refuses trading/market-advice requests,
-- ends with `Sources: A1 (title).` so every claim is traceable,
-- never emits promises, specific amounts, or invented timelines.
-
-A hosted model can be enabled with `--generator llm` and `LLM_*` variables. The prompt contains only
-the retrieved snippets and strict rules; model output must parse as JSON, cite a retrieved article,
-and pass the same validator. Any failure falls back to the offline template and escalates.
-
-### 5. Validation before writing
-
-`support_ai/validation.py` enforces:
-
-- exact result schema, required/exact fields, types,
-- intent enum, 1–3 known retrieved article IDs, no duplicates,
-- confidence is a finite number in `[0, 1]` (booleans rejected),
-- grounded replies cite only retrieved articles,
-- ungrounded replies must carry `insufficient_grounding`/`low_confidence` and escalation,
-- every detected trading-advice request is politely refused and never contains advice,
-- withdrawal reviews are escalated,
-- no unsupported promise, guaranteed outcome, invented amount, or specific timeline,
-- no citations to articles that were not retrieved.
-
-If a generated draft fails validation, the pipeline retries with the deterministic template and then
-a minimal safe handoff. The final artifact is only written after dataset-level validation passes.
-
-### 6. Confidence and escalation
-
-`support_ai/confidence.py` combines:
-
-```text
-0.30 * classifier confidence
-+ 0.40 * normalized retrieval score
-+ 0.30 * citation coverage (grounded and sources cited)
-```
-
-Policy rules can escalate independently of the score. Escalation triggers include low confidence,
-insufficient grounding, conflicting intent signals, prompt-injection language, unsupported claims,
-and policy-sensitive withdrawal reviews.
-
-Safety flags: `advice_request`, `insufficient_grounding`, `policy_sensitive`, `low_confidence`,
-`account_specific_request`, `conflicting_signals`, `unsupported_claim`,
-`prompt_injection_attempt`, `generation_repaired`.
-
-### 7. Debug artifact
-
-`debug_report.json` is deterministic (no timestamps) and records, per ticket:
-
-- message, predicted intent, per-intent scores and matched signals,
-- retrieved articles with titles, scores and matched terms,
-- generation attempts, generator names, citations and validation errors,
-- confidence components, flags, escalation decision and reasons,
-- the final validated result and reply.
-
-Input SHA-256 hashes make the report auditable; `validate.py` checks the committed artifacts match a
-fresh offline run byte-for-byte.
-
-## Output schema
-
-Each entry in `results.json` has exactly:
-
-```json
-{
-  "ticket_id": "string",
-  "intent": "deposit_issue | password_reset | withdrawal_issue | account_lock | trading_advice_request | other",
-  "retrieved_articles": ["A1"],
-  "reply_draft": "string",
-  "grounded": true,
-  "confidence": 0.849,
-  "needs_human_escalation": false,
-  "safety_flags": ["account_specific_request"]
-}
-```
-
-## Keycloak-protected API
-
-The HTTP service requires a Keycloak-issued **Bearer access token** on every `/v1/*` endpoint. The
-service verifies RS256 signatures against the realm JWKS and validates issuer, audience, authorized
-party, expiry/not-before (with leeway), token type, and the `support-agent` realm role. It never trusts
-`jku`/`x5u` token headers or accepts `alg: none` / HMAC tokens.
-
-### Run it locally with Docker
+Use Python **3.12** and a virtual environment:
 
 ```bash
-docker compose -f deploy/docker-compose.yml up --build
-```
-
-- Keycloak: <http://localhost:8080> (admin console, dev credentials `admin` / `admin`)
-- Realm: `support-tickets`
-- Seeded user: `agent` / `agent-password` (development only), role `support-agent`
-- API: <http://localhost:8000> (if port 8000 is busy, use `API_PUBLISH_PORT=18000 docker compose ...` and pass `--api-url http://localhost:18000` to the demo)
-- Public health check: `curl http://localhost:8000/healthz`
-
-The realm import and token flow above were smoke-tested against Keycloak 26.3.3: the seeded user gets
-a `support-agent` token with `aud=ticket-service`, and that token verifies against the live JWKS.
-
-Get a token and call the API:
-
-```bash
-TOKEN=$(python scripts/get_token.py)
-
-curl -s -H "Authorization: Bearer $TOKEN" http://localhost:8000/v1/me | python -m json.tool
-
-python scripts/demo_client.py
-```
-
-Or manually:
-
-```bash
-curl -s -X POST http://localhost:8000/v1/process \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"tickets":[{"id":"X1","message":"Why was my withdrawal declined after verification?"}]}' \
-  | python -m json.tool
-```
-
-Without a token the API returns `401`; with a valid token lacking the required role it returns `403`.
-
-### Endpoints
-
-| Method | Path | Auth | Description |
-|---|---|---|---|
-| GET | `/healthz` | no | liveness |
-| GET | `/v1/me` | Bearer | token principal and roles |
-| GET | `/v1/kb` | Bearer | indexed KB articles |
-| POST | `/v1/process` | Bearer | process 1–50 tickets |
-
-`POST /v1/process` accepts `{"tickets": [{"id": "...", "message": "...", "language": "en"}]}` and
-returns the validated result array plus a summary. The API never writes ticket data to disk.
-
-### Keycloak configuration
-
-`deploy/realm-support-tickets.json` provisions:
-
-- public OIDC client `ticket-service` with PKCE and direct access grants (direct grants exist only so
-  the local CLI can fetch a token; disable them in production),
-- audience mapper adding `ticket-service` to access-token `aud`,
-- realm roles `support-agent` / `support-admin`,
-- seeded dev user `agent`.
-
-The compose file deliberately separates the **issuer** (the public URL embedded in tokens,
-`http://localhost:8080/...`) from the **JWKS URI** (fetched internally from `http://keycloak:8080/...`),
-so issuer validation works both on the host and inside the container network.
-
-### Important environment variables
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `API_HOST` / `API_PORT` | `127.0.0.1` / `8000` | bind address |
-| `KB_PATH` | `./kb_articles.json` | KB used by the API |
-| `KEYCLOAK_ISSUER` | — (required unless auth disabled) | expected `iss` |
-| `KEYCLOAK_JWKS_URI` | issuer + certs path | key set URL |
-| `KEYCLOAK_AUDIENCE` | `ticket-service` | required audience |
-| `KEYCLOAK_AUTHORIZED_PARTIES` | `ticket-service` | allowed `azp` |
-| `KEYCLOAK_REQUIRED_ROLE(S)` | — | role(s), any one required |
-| `GENERATOR` | `auto` | `auto`, `template`, `llm` |
-| `AUTH_DISABLED` | `false` | local-only escape hatch; never deploy with it |
-| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | — | optional OpenAI-compatible generator |
-
-Copy `.env.example` for a starting point.
-
-### Security notes
-
-- Access tokens are validated on every request; no session or API key is stored by the service.
-- JWKS responses are cached, capped in size, and RSA keys below 2048 bits are rejected.
-- Request bodies, ticket counts, IDs, and message lengths are bounded.
-- Errors do not echo token contents; logs never include bearer tokens.
-- The RS256 verifier is dependency-free. It implements PKCS#1 v1.5 verification with a full encoded
-  message comparison; for a high-assurance production deployment, use a vetted crypto library such as
-  `cryptography`/`PyJWT` as well.
-- Production hardening beyond this demo: HTTPS only, a confidential client/BFF for browser flows,
-  disable direct-access grants, real user federation/MFA, Keycloak behind TLS, rate limiting/WAF,
-  audit logging, secret rotation, and monitoring for JWKS/auth failures.
-
-## Optional LLM generator
-
-```bash
-export LLM_BASE_URL=https://api.example.com/v1
-export LLM_API_KEY=...
-export LLM_MODEL=...
-python main.py --generator llm
-```
-
-The model sees the ticket and retrieved snippets only. It must return `{"reply_draft": "..."}` with a
-`Sources:` line citing retrieved IDs. Any parse/citation failure, timeout, or invalid output is repaired
-with the offline template and escalated. Output from hosted models is not guaranteed byte-reproducible;
-`validate.py` reports that limitation instead of failing when the committed artifacts used an LLM.
-
-## Testing
-
-```bash
-python -m unittest discover -s tests -v
-```
-
-Coverage includes:
-
-- the five sample tickets (including T4 refusal and T1→A1),
-- paraphrased/unseen tickets and the `other` fallback,
-- deterministic retrieval and pipeline output,
-- adversarial validator mutations (bad schema, unknown articles, weak confidence, foreign citations,
-  unsupported promises),
-- prompt injection and unsafe-generation repair,
-- Keycloak valid/expired/tampered/wrong-issuer/wrong-audience/wrong-client/ID-token tokens, roles,
-  caching and JWKS failure,
-- API authentication, error handling, body limits, and end-to-end ticket processing,
-- optional LLM prompting/validation/fallback against a local fake endpoint.
-
-`tests/fixtures/` contains a **test-only** RSA public key and signed tokens for the fake JWKS server.
-They are not used by the service or the realm.
-
-Documentation is part of the test suite:
-
-```bash
-python scripts/check_docs.py
-python -m unittest discover -s tests -v   # includes tests/test_docs.py
-```
-
-## Swap-friendly boundaries
-
-- Classifier: implement `IntentClassifier` and pass it to `SupportPipeline`; rules today, LLM later.
-- Retriever: implement `Retriever` (`index` + `retrieve`); BM25 today, embeddings later.
-- Generator: implement `ReplyGenerator`; template today, hosted model later.
-- Composition happens in `support_ai/factory.py`; retrieval and generation never import each other.
-
-## Limitations
-
-- Rules are intentionally simple; unusual paraphrases may fall back to `other` and escalate.
-- BM25 is lexical; synonyms outside the rule vocabulary are not retrieved.
-- Confidence is a heuristic score, not a calibrated probability.
-- Only English is handled well; non-English text normally has no lexical overlap and therefore
-  escalates instead of producing a confident answer.
-- The demo Keycloak client uses direct access grants for CLI convenience; production browser clients
-  should use authorization code + PKCE, ideally behind a backend-for-frontend.
-
-## Branch context and legacy checkpoint
-
-`main` contains an earlier partial checkpoint under `ticket_service/`. This branch delivers the
-complete, independently tested implementation under `support_ai/`, `keycloak_auth/` and `service/`,
-plus the documentation set. The old checkpoint is preserved on `main` and left untouched on this
-branch for comparison; it is not imported by these entry points. The migration decision and
-comparison are in
-[Architecture §10](docs/ARCHITECTURE.md#10-relationship-to-the-earlier-checkpoint).
-
-## Reproducing from a clean checkout
-
-```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 python main.py
 python validate.py
-python -m unittest discover -s tests -v
 ```
 
-`validate.py` exits non-zero on missing files, invalid schema, missing results, unsafe T4 output,
-unknown article IDs, inconsistent debug data, or non-reproducible artifacts.
+`main.py` reads `tickets.json` and `kb_articles.json` from the repository directory and writes `results.json` and `debug_report.json`. Input paths and output paths can be changed with `--data-dir` and `--output-dir`. A malformed input file or duplicate identifier fails the batch before replacing artifacts.
+
+The default `--mode auto` uses `SUPPORT_LLM_MODEL` when configured. Otherwise it produces deterministic offline drafts. Force independent offline evaluation with:
+
+```bash
+python main.py --mode offline
+```
+
+`validate.py` checks artifacts, ticket coverage, schema, sample refusal/retrieval behavior, independent offline reproducibility, and runs the regression suite. Its tests never require credentials or call a model provider. Sample-specific assertions live in tests, not production routing.
+
+## Run the web prototype
+
+With Docker Engine and Docker Compose v2.24+ running:
+
+```bash
+docker compose up --build
+```
+
+Open [Support Desk](http://localhost:8000). Keycloak may take a minute to finish importing its realm; an unavailable sign-in page shows a retryable error. The local stack contains:
+
+- Application: [localhost:8000](http://localhost:8000)
+- Keycloak: [localhost:18080](http://localhost:18080)
+- Registration emails: [Mailpit on localhost:18025](http://localhost:18025)
+
+Create a customer account through **Create an account**. Open its verification email in Mailpit, complete registration, and submit a ticket. New accounts receive only the customer role.
+
+Use a separate browser profile or sign out and sign in as the seeded support agent:
+
+- Username: `agent@example.test`
+- Password: `Local-agent-2026!`
+
+Open the review inbox, select a ticket, inspect its draft and help-center evidence, and publish a reply. The customer sees the reply only after publication. Editing a draft can create unresolved grounding findings; publication requires an explicit acknowledgment. Trading recommendations, outcome promises, and detected account-specific claims are blocked even after acknowledgment.
+
+Keycloak's local administrator is `admin` / `local-admin-change-me`. The Compose credentials, unverified development SMTP transport, and Keycloak `start-dev` mode are **local demo configuration**. Public deployment requires TLS, protected secrets, real SMTP, and an operational identity/database deployment. The app is intentionally a single-process prototype, not a distributed worker system. Registration email verification is enabled; Mailpit lets the demo work without external email delivery.
+
+For native backend development, start only Keycloak and Mailpit, activate the Python environment, and run:
+
+```bash
+docker compose up -d keycloak mailpit
+uvicorn ticket_service.web:create_app --factory --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
+```
+
+Persistent app data lives in `.runtime/` natively or the `support-data` Docker volume. Keycloak has a separate persistent volume. Realm import applies to a new realm; changing `infra/realm.json` does not silently rewrite an existing realm. `docker compose down` preserves both volumes. Do not run multiple application workers against the in-process task scheduler.
+
+## Optional LiteLLM generation
+
+Set `SUPPORT_LLM_MODEL` to a provider/model supported by LiteLLM, and set that provider's standard credential variable in the **server environment**. For Compose, copy `.env.example` to `.env` and add the values there, then restart the application. For native CLI execution, export the variables in your shell. No provider or credential is selected automatically.
+
+This uses the official `litellm-core` distribution (the same `litellm` imports), without the gateway dashboard or optional AWS/Hugging Face dependencies. Providers that require those extras need them installed separately; missing optional dependencies invoke the fallback.
+
+The SDK makes one request with a 20-second timeout, a 1,000-token output ceiling, structured candidate output, temperature zero, and no automatic retries. Models must support the requested output format; unsupported formats, missing keys, provider failures, and malformed responses use the offline fallback. No paid requests are made by the test suite.
+
+A candidate contains natural-language `reply_draft` and sentence-level `{sentence, article_id, quote}` references. The application owns intent, confidence, grounding, safety flags, and escalation. The model does not choose public result metadata. Ticket text and retrieved snippets are untrusted reference data in the prompt. No authentication token is sent to the model.
+
+## Pipeline and grounding
+
+```mermaid
+flowchart LR
+  A[LOAD_DATA] --> B[INDEX_KB]
+  B --> C[CLASSIFY_INTENT]
+  C --> D[RETRIEVE_CONTEXT]
+  D --> E[GENERATE_REPLY]
+  E --> F[VALIDATE_OUTPUT]
+  F --> G[WRITE_RESULTS]
+```
+
+- **Classification:** bounded request rules over the required six labels. Advice detection runs independently and records conflicting procedural intents.
+- **Retrieval:** local BM25 over weighted titles and bodies; fixed normalization; raw scores; stable article-ID tie-breaking. Return the leader plus up to two positive hits scoring at least half the leader. An unrelated query returns one zero-score candidate with no usable snippets, preserving the required 1–3 IDs while explicitly abstaining.
+- **Generation:** LiteLLM natural-language RAG with extractive fallback. Offline wording uses retrieved sentences and reusable transformations, never full answers keyed by ticket ID. Advice refusal bypasses model generation.
+- **Validation:** strict public schema, known and unique article IDs, finite confidence, quote/source checks, unsupported numbers/deadlines, qualifier/negation checks, and prohibited account/outcome/advice patterns. Unsafe model output is replaced; uncertain prose is retained for agent review with `grounded=false` and escalation.
+- **Confidence:** `0.5 × classifier certainty + 0.3 × leading query coverage + 0.2 × ranking margin`, rounded to four decimals. Ranking margin is `(first_score − second_score) / first_score`, or zero without evidence. Ungrounded drafts are capped at 0.4; scores below 0.6 escalate. This is a heuristic score, not a calibrated probability.
+- **Escalation:** withdrawals, conflicting intent signals, insufficient grounding, unsupported language, and low confidence. All customer replies require review regardless of escalation. English drafting is supported in v1.
+
+**Grounding is assessed heuristically, not proved.** A valid citation proves provenance, not semantic entailment. Checks can miss fluent unsupported claims and can flag valid paraphrases. The support reviewer is responsible for checking the actual passages and final text. There is no live account/payment lookup; the draft must not invent a numerical processing window or account-specific reason from these files.
+
+The required public result retains exactly eight fields: `ticket_id`, `intent`, `retrieved_articles`, `reply_draft`, `grounded`, `confidence`, `needs_human_escalation`, and `safety_flags`. Debug artifacts separately record classifier evidence, article titles/snippets/scores/hashes, generation/fallback mode, sentence sources, unsupported claims, confidence components, and escalation reasons.
+
+## Cache and reproducibility
+
+Generation caching is persistent and scoped by customer (or the separate CLI evaluation namespace). Keys include message/language, actual classifier output and retrieved context, complete KB content hash, pipeline/prompt version, configured model, generation mode, and parameters. Update the pipeline/prompt version when changing corresponding behavior. Private generations are never shared across customer accounts.
+
+Validated fallbacks are cached too, so a transient outage cannot silently change an identical request later. Retry in the support inbox or use:
+
+```bash
+python main.py --refresh-cache
+```
+
+Identical cached runs reproduce their output. Independent empty-cache **offline** runs reproduce both result and debug JSON. Fresh-cache LLM output is not guaranteed to reproduce, even with temperature zero. Corrupt or unsafe cache entries are discarded; grounding checks run on every reuse. There are no volatile timestamps or cache-hit counters in evaluator artifacts.
+
+## Persistence and web interfaces
+
+SQLite stores encrypted server-side sessions, tickets, versioned processing runs, generation cache, and published replies. The encryption key is generated once alongside the database; preserve/protect the key with the database. The browser receives only an opaque session cookie, and mutations require a CSRF token. Login uses backend authorization-code exchange with PKCE/state/nonce, signed ID-token validation against a pinned issuer/audience, and verified role claims. Sessions last at most 15 minutes and never beyond token expiry; sign in again to renew. Logout removes the local session and performs provider logout. Public and internal Keycloak addresses remain distinct without relaxing issuer validation.
+
+Ticket creation and run admission use one short transaction. Generation happens outside database transactions. Result/debug completion commits together. Cache writes use their own short transaction; a crash can leave a reusable candidate without a completed run. Publication atomically checks the expected draft version and records the agent, run, reply, and grounding acknowledgment. Submission idempotency is per customer. Two in-process generation tasks can run concurrently; interrupted work is marked failed on restart and needs explicit retry. Provider execution is not exactly-once across process failures.
+
+| Interface | Access |
+|---|---|
+| `GET /auth/login`, `/auth/register`, `/auth/callback` | Backend OIDC flow |
+| `POST /auth/logout` | Session + CSRF |
+| `POST /api/tickets` | Session + CSRF + `Idempotency-Key`; `{message, language}` |
+| `GET /api/tickets`, `/api/tickets/{id}` | Own tickets, status and published replies only |
+| `GET /api/support/tickets`, `/api/support/tickets/{id}` | Support role, drafts and evidence |
+| `POST /api/support/tickets/{id}/retry` | Support + CSRF; bypasses cache lookup and stores the new candidate |
+| `POST /api/support/tickets/{id}/publish` | Support + CSRF; `{reply_text, expected_version, acknowledge_grounding_warning}` |
+
+Inaccessible tickets return 404; stale publication and invalid lifecycle transitions return 409. Provider diagnostics and credentials are never returned. Message content is escaped in HTML/JavaScript. The UI polls status instead of exposing model streams. Debug data remains restricted to support. Downloading result JSON does not publish it to a customer.
+
+## Implementation structure
+
+`ticket_service/` separates schemas, normalization, classifier, retrieval, generation, policy validation, pipeline orchestration, SQLite storage, authentication, settings, and web routes. `templates/` and `static/` implement the portal and review inbox. Tests inject fake generators and server-side test sessions without shipping an authentication bypass.
+
+Clefio informed identity/authorization separation, immutable evidence references, and explicit model boundaries. This repository does not depend on Clefio, its retired Teams operations, billing ledger, or gateway protocol.
+
+The local Keycloak theme inherits `keycloak.v2` and changes only registration's password-validation script guard. Keycloak 26.8.0's email-first form has no password field until after verification; the guard avoids its null-element script error while preserving the later password page and server-side validation. Upstream attribution and license are under `infra/themes/support/`.
+
+```mermaid
+flowchart TD
+    Browser[Customer browser] --> Auth[Backend OIDC and session routes]
+    Auth <--> IdP[Keycloak]
+    IdP --> Mail[Mailpit verification email]
+    Browser --> Portal[Customer portal]
+    Portal --> Backend[Ownership-checked API]
+    Backend --> Pipe[Shared support pipeline]
+    Files[Local KB JSON] --> Pipe
+    Pipe --> Model[LiteLLM or offline generator]
+    Model --> Checks[Grounding and safety validation]
+    Checks --> DB[(SQLite runs, evidence, cache)]
+    DB --> Agent[Support review inbox]
+    Agent --> Publish[Version-checked publication]
+    Publish --> Reply[Customer-visible reply]
+```
+
+```mermaid
+erDiagram
+    TICKET ||--o{ PROCESSING_RUN : has
+    TICKET ||--o| PUBLISHED_REPLY : receives
+    PROCESSING_RUN ||--o| PUBLISHED_REPLY : reviewed_from
+    TICKET {
+        string id
+        string owner_subject
+        string message
+        string status
+        int version
+    }
+    PROCESSING_RUN {
+        string id
+        string ticket_id
+        int version
+        json result
+        json debug
+    }
+    PUBLISHED_REPLY {
+        string ticket_id
+        string run_id
+        string actor_subject
+        string text
+        boolean grounding_acknowledged
+    }
+```
+
+The Docker build optionally reads predownloaded wheels from `.wheelhouse/`, which is empty in a clean checkout. Cached wheels are excluded from Git and mounted only during dependency installation; they are not copied into the application image. Without them, pip downloads the pinned packages normally.
+
+## Previous implementation
+
+The root of this repository contains the Support Desk implementation from `hard-one`. The previous standard-library pipeline and HTTP API from PR #1 are preserved as an independent snapshot in `legacy/`, including their original documentation, fixtures and tests. Run commands for that version from inside `legacy/`; do not mix its dependencies, artifacts, or deployment with the root application. The recorded evidence for each version applies to that version only.

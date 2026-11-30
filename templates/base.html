@@ -1,0 +1,4 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{% block title %}Support Desk{% endblock %}</title><link rel="stylesheet" href="/static/app.css"><script src="/static/app.js" defer></script></head>
+<body><header><a class="brand" href="/">Support<span>Desk</span></a><nav>{% if user %}<span class="username">{{ user.name }}</span>{% if 'support' in user.roles %}<a href="/support">Review inbox</a>{% endif %}<a href="/tickets">My tickets</a><button class="link" id="logout">Sign out</button>{% else %}<a href="/auth/login">Sign in</a>{% endif %}</nav></header>
+<main>{% block content %}{% endblock %}</main><footer>Account, payments &amp; platform support</footer></body></html>

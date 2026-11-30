@@ -1,183 +1,80 @@
-# Operations Runbook
+# Running and operating the service
 
-| Field | Value |
-|---|---|
-| Audience | Operator, on-call engineer, release manager |
-| Version | 1.1.0 |
-| Scope | Local/compose deployment, configuration, health, troubleshooting, production migration |
-| Related | [Security](SECURITY_AUTH.md), [ADR-0008](adr/0008-stdlib-http-api.md), [Test report](TEST_REPORT.md) |
+[Quick start and demo credentials](../README.md) · [Contracts](CONTRACTS.md) · [Testing](TESTING.md)
 
-## 1. Topology
-
-```text
-Browser/CLI ── OIDC ──> Keycloak :8080 (realm support-tickets)
-     │
-     └── Bearer ──────> API :8000 (stdlib ThreadingHTTPServer)
-                           ├── validates JWKS (internal: keycloak:8080)
-                           ├── in-memory KB index (kb_articles.json)
-                           └── optional LLM endpoint (only if configured)
-```
-
-- **CLI** (`python main.py`) is an offline operator tool and is not exposed on the network.
-- **API** is stateless; it does not persist tickets/replies.
-- **Keycloak** is the only stateful service. In dev it uses an H2 database inside the container; for
-  production use a managed database.
-- **Optional LLM** is outbound only; no data is sent unless `LLM_BASE_URL`/`LLM_API_KEY`/`LLM_MODEL`
-  are set and the generator is selected.
-
-## 2. Prerequisites
-
-- Python 3.11+ for CLI/tests (no packages).
-- Docker + Docker Compose for the auth demo.
-- Free ports: `8080` (Keycloak), `8000` (API) by default. Override the API host port with
-  `API_PUBLISH_PORT`; keep Keycloak at `8080` because the realm issuer is configured for it.
-
-## 3. Offline operation
+## Minimal evaluation without services
 
 ```bash
-python main.py --tickets tickets.json --kb kb_articles.json \
-  --results results.json --debug debug_report.json
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python main.py --mode offline
 python validate.py
 ```
 
-Exit codes:
+Run commands from the repository root. Once dependencies are installed, the CLI needs no Docker, Keycloak, network connection, or secret. Default paths are relative to the repository, not the current working directory. For an isolated run:
 
-| Code | Meaning |
+```bash
+python main.py --mode offline --data-dir tests/fixtures --output-dir /tmp/support-results --cache /tmp/support-cache.sqlite3
+```
+
+Check schema and ID uniqueness before updating input files. Invalid input fails the batch before replacing artifacts. Each JSON replacement is atomic, but the two files do not share a transaction. If a crash occurs between replacements, rerun the CLI and validation.
+
+## Web and identity
+
+```bash
+docker compose up --build -d
+docker compose ps
+docker compose logs --tail=100 app keycloak
+```
+
+Addresses: [application](http://localhost:8000), [Keycloak](http://localhost:18080), [Mailpit](http://localhost:18025). Ports are published on loopback only. Wait for Keycloak health before signing in. Mailpit captures local email; messages are not delivered to a real mailbox.
+
+Registration: Create an account → email address → Mailpit message → verification → password setup → sign-in. New users receive only the customer role. An administrator assigns support access; a customer request cannot select that role. Demo support credentials: `agent@example.test` / `Local-agent-2026!`. These are local demonstration credentials; see the limitations in README.
+
+Support workflow: open the ticket → inspect intent, retrieved snippets, and sources → compare the draft with the question → edit if needed → publish. A warning alone establishes neither correctness nor an error: the agent checks the source. Do not add assumed account diagnoses, refund deadlines, or market predictions. Escalation is a signal for the agent; there is no external helpdesk integration.
+
+For native web development, use the README commands. Do not run the native and Docker applications on port 8000 simultaneously. Sessions expire after at most 15 minutes; signing in again is expected because refresh-token flow is not implemented. Removing an IdP role does not immediately revoke an existing application session.
+
+## Configuration
+
+| Setting | Value / behavior |
 |---|---|
-| 0 | Pipeline/validation succeeded |
-| 1 | `validate.py` found a problem |
-| 2 | Input, config, generator or pipeline failure |
+| `SUPPORT_DATABASE` | Native default: `.runtime/support.sqlite3`; Compose uses the `support-data` volume |
+| `APP_BASE_URL` | External application origin; default `http://localhost:8000` |
+| `OIDC_ISSUER` | Public issuer; default `http://localhost:18080/realms/support` |
+| `OIDC_INTERNAL_ISSUER` | Matches the public address natively; Compose reaches Keycloak through its internal network |
+| `OIDC_CLIENT_SECRET` | Must match the IdP's `support-web` client |
+| `SUPPORT_LLM_MODEL` | Empty: offline; configured: SDK + fallback |
+| Provider credentials | The chosen LiteLLM provider's standard environment variables, server-side only |
 
-Artifacts are written atomically. `results.json` and `debug_report.json` are deterministic; do not
-hand-edit them — regenerate with `python main.py`.
+Native Python does not load `.env` automatically: export variables in the shell. Compose receives them according to [compose.yaml](../compose.yaml) and [.env.example](../.env.example). The `support-web` client ID is set in code, not a separate environment variable. Keep secrets out of evidence, screenshots, and Git. HTTPS requires consistent base URL, issuer, and redirect URIs; changing the cookie flag alone is insufficient.
 
-## 4. Compose deployment
+The SDK sends ticket text and snippets to the configured provider. Use `--mode offline` when ticket data must remain local. Tests use no credentials. An SDK test does not establish an arbitrary model's compatibility with strict JSON schema.
 
-```bash
-docker compose -f deploy/docker-compose.yml up --build
-docker compose -f deploy/docker-compose.yml ps
-docker compose -f deploy/docker-compose.yml logs -f api
-```
+## Updating the KB and cache
 
-Services:
+The CLI loads files on every invocation; the web application loads them at startup. Restart the application after KB changes. KB content hashes and actual retrieved context are part of the cache key. Prompt/policy changes require reviewing versions in [pipeline.py](../ticket_service/pipeline.py) and [generation.py](../ticket_service/generation.py), updating tests, and revising ADRs when contracts change.
 
-| Service | Container port | Host port | Health |
-|---|---|---|---|
-| `keycloak` | 8080 | 8080 | management port 9000 via compose health check |
-| `api` | 8000 | 8000 (or `API_PUBLISH_PORT`) | `GET /healthz` |
+Fallbacks are cached too. After resolving a provider failure, run `python main.py --refresh-cache` or select Retry in the support UI. Retry bypasses cache reads and stores the new validated candidate under the same key; it does not delete the entry beforehand. One customer's private cache is not reused by another. There is no automatic TTL or size-cleanup policy; long-term use requires designing one.
 
-The Keycloak realm is imported from `deploy/realm-support-tickets.json`. Dev credentials:
-`admin`/`admin` (console) and `agent`/`agent-password` (support user). **Never use these outside a
-local machine.**
+A realm is imported when created. Editing realm JSON does not migrate an existing realm; apply changes through a verified administrative procedure. Do not delete a volume just to apply settings to existing user data.
 
-> **Environment limitation:** the compose configuration was syntax-validated and Keycloak/API were
-> run and smoke-tested manually, but `docker compose build` itself could not be executed in the
-> sandbox because Docker build-cache access outside the workspace was denied. See the test report.
+## Diagnosis and recovery
 
-### Configuration
+| Symptom | Check / action |
+|---|---|
+| Sign-in unavailable | `docker compose ps`, Keycloak logs; issuer, hostname, redirect, client secret |
+| Missing email | Mailpit UI, SMTP address in the realm, Mailpit status; real SMTP delivery is not used |
+| 401 after some time | Sign in again; application sessions are limited by token expiry and 15 minutes |
+| Ticket generation_failed | Check the application, then explicitly Retry; interrupted jobs are not replayed automatically at startup |
+| Model configured but draft is offline | Support debug `generation_mode`/`fallback_reason`; model, credential, schema support, timeout. Provider diagnostics are intentionally withheld from customers |
+| 409 on publication | Reload current status/version; do not resubmit the stale version |
+| 422 on publication | Check text/policy; acknowledgment cannot bypass the unsafe-claim block |
+| SQLite locked / growing queue | Keep one application worker; evaluate load and a move to a durable queue or another database |
 
-| Variable | Default | Notes |
-|---|---|---|
-| `API_HOST` | `127.0.0.1` | use `0.0.0.0` inside a container |
-| `API_PORT` | `8000` | |
-| `API_PUBLISH_PORT` | `8000` | compose host mapping only |
-| `KB_PATH` | `./kb_articles.json` | read once at startup |
-| `MAX_BODY_BYTES` | `262144` | 256 KiB |
-| `MAX_TICKETS_PER_REQUEST` | `50` | 1–500 |
-| `KEYCLOAK_ISSUER` | required | public token issuer |
-| `KEYCLOAK_JWKS_URI` | issuer + certs | may be internal |
-| `KEYCLOAK_AUDIENCE` | `ticket-service` | |
-| `KEYCLOAK_AUTHORIZED_PARTIES` | `ticket-service` | `azp` allow-list |
-| `KEYCLOAK_REQUIRED_ROLE(S)` | none | comma-separated; any one required |
-| `KEYCLOAK_LEEWAY_SECONDS` | `30` | clock skew |
-| `KEYCLOAK_JWKS_CACHE_SECONDS` | `300` | key cache |
-| `KEYCLOAK_HTTP_TIMEOUT_SECONDS` | `5` | JWKS fetch timeout |
-| `GENERATOR` | `auto` | `auto`/`template`/`llm` |
-| `AUTH_DISABLED` | `false` | **local-only bypass; never deploy enabled** |
-| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | — | optional generator |
+`/health` checks basic process availability only. Uvicorn access logging is disabled; ticket content and tokens should not be added to ordinary logs. Queue metrics, tracing, alerts, and retention are not implemented.
 
-## 5. Health and smoke tests
+For a consistent backup, stop the application, back up SQLite through its backup API (for example, `sqlite3 ... '.backup ...'`), and preserve `.runtime/session.key`; alternatively, snapshot the entire volume while stopped. Do not copy only the main file of a live WAL database while ignoring the WAL. Back up the Keycloak volume separately according to its storage mode. Restrict access to backups: ticket text and replies are not encrypted by the application, and the session key is stored beside the database.
 
-```bash
-curl -fsS http://localhost:8000/healthz
-
-TOKEN=$(python scripts/get_token.py)
-curl -fsS -H "Authorization: Bearer $TOKEN" http://localhost:8000/v1/me
-curl -fsS -H "Authorization: Bearer $TOKEN" http://127.0.0.1:8000/v1/kb | head
-python scripts/demo_client.py
-```
-
-Expected:
-
-- `/healthz` → 200 `{"status":"ok","auth":"keycloak"}`
-- `/v1/me` without token → 401 with `WWW-Authenticate`
-- `/v1/me` with a `support-agent` token → 200 principal
-- process endpoint → validated results
-
-Record the Keycloak version and issuer in any incident ticket.
-
-## 6. Failure runbook
-
-| Symptom | Likely cause | Checks | Action |
-|---|---|---|---|
-| API startup exits 2 | missing/invalid env or KB | logs; `KB_PATH`; `KEYCLOAK_ISSUER` | fix config; ensure KB readable |
-| API 401 on every request | wrong issuer/audience, expired token, JWKS mismatch | `TOKEN`, issuer, `KEYCLOAK_JWKS_URI`, Keycloak logs | align config; obtain fresh token |
-| API 403 | token lacks `support-agent` | `/v1/me` roles? Keycloak user roles | grant role; re-login |
-| API 503 auth unavailable | Keycloak down or JWKS URL wrong/unreachable | `curl $KEYCLOAK_JWKS_URI` from API container | restore Keycloak/DNS; fail closed is intentional |
-| 401 after key rotation | JWKS cache/key mismatch | token `kid`, Keycloak keys | cache refresh is automatic once; retry; restart API if stale |
-| `Address already in use` | port 8000 occupied | `lsof -i :8000` | `API_PUBLISH_PORT=18000` or free port |
-| All tickets escalate | KB not indexed or no lexical overlap | `debug_report` retrieval scores | check KB path/content, retrieval rules |
-| Reply says “couldn't find…” | ungrounded / generator failed | debug attempts | inspect LLM health or add KB/rule coverage |
-| Validation fails before write | unsafe/unsupported draft escaped repair | logs; debug attempt | treat as incident; inspect validator gaps |
-| Keycloak unhealthy | startup/import/health port | `docker logs`, port 9000, realm JSON | wait for full startup; fix realm/DB |
-
-## 7. Logging and data handling
-
-- API logs: request line, status, auth failure code; **never** Authorization headers or bodies.
-- CLI writes artifacts; `debug_report.json` contains ticket text and reply drafts. Treat it as
-  confidential customer data, restrict access and delete per retention policy.
-- The API does not persist ticket data. If audit retention is required, add an explicit sink; do not
-  silently enable filesystem debug writes.
-- Logs from a reverse proxy must be configured not to capture Authorization headers.
-
-## 8. Scaling and capacity
-
-- One process serializes pipeline execution with a lock; it is ample for low-volume support drafting.
-- Scale by running multiple API replicas behind a load balancer. Each replica builds the KB index at
-  startup and caches JWKS; no shared state is required.
-- Keycloak should be clustered/managed for production; the dev H2 setup is single-node.
-- For a large KB, replace BM25 with an external index/search service; keep the `Retriever` contract.
-- For sustained LLM traffic, add a queue/timeout budget; the current request path is synchronous.
-
-## 9. Backup and recovery
-
-- API: stateless; redeploy from image/config. No backup needed.
-- Keycloak: back up the production database and realm export; retain client secrets/keys separately.
-- KB: version-controlled in Git (`kb_articles.json`); roll back with the deployment.
-- Artifacts: generated and reproducible; do not treat as source of truth.
-
-## Production migration
-
-`http.server` is not a production web server (see Python docs and [ADR-0008](adr/0008-stdlib-http-api.md)).
-Migrate before handling real customer traffic:
-
-1. Wrap the same handler logic in FastAPI/Uvicorn (or another ASGI server) behind TLS ingress.
-2. Add gateway rate limits, request timeouts, and per-subject quotas.
-3. Replace the hand-rolled token verifier with a maintained OIDC/JWT library while preserving claim
-   and role checks.
-4. Replace the public direct-access-grant client with browser PKCE + confidential BFF/service clients.
-5. Add structured audit logging, PII redaction, retention/deletion, and monitoring.
-6. Use a managed Keycloak database, backups, MFA, and secret management.
-7. Add negative caching/refresh throttling for unknown `kid` values.
-8. Run `docker compose build`/image scanning in CI; add deployment smoke tests.
-
-## 11. Verification checklist for a release
-
-- [ ] `python main.py` and `python validate.py` pass.
-- [ ] `python -m unittest discover -s tests` passes.
-- [ ] `python scripts/check_docs.py` passes.
-- [ ] Artifacts regenerated and committed if behaviour changed.
-- [ ] Keycloak realm/version and issuer match the deployment config.
-- [ ] `/healthz` and `/v1/me` smoke tests pass.
-- [ ] Secret scan confirms no `.env`, tokens, or production credentials in the diff.
-- [ ] [TEST_REPORT.md](TEST_REPORT.md) updated with the release result.
+Test restoration on a separate instance, checking schema version, sign-in, and ticket/run/reply integrity. No disaster-recovery drill has yet been performed. `docker compose down -v` deletes data and must not be used for a routine stop; `docker compose down` preserves volumes. Multiple workers, production IdP/SMTP, TLS, secrets, redundancy, rate limiting, and cost controls require separate implementation; this runbook does not establish their readiness.
