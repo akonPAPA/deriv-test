@@ -1,0 +1,5 @@
+# Core pipeline and API use the Python standard library only.
+# No runtime packages are required. Install nothing with pip for `python main.py`.
+#
+# Optional development tooling (tests also run with stdlib unittest):
+# pytest>=8.0
