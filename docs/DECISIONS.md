@@ -1,0 +1,32 @@
+# Architecture Decision Records
+
+All decisions are **accepted for local v1**, dated 2026-11-30. They are engineering judgments under the current requirements. External documentation and its implications are recorded in [SOURCES](SOURCES.md); library capabilities alone do not establish application guarantees.
+
+| ADR | Decision and requirement | Developer rationale | System designer rationale | Alternative / cost / revisit condition |
+|---|---|---|---|---|
+| 01 | One Python core for CLI and web | Shared types and results; constructor injection for classifier/retriever/generator | Evaluation does not depend on IdP availability; avoids two diverging AI pipelines | Separate services isolate deployment but require network contracts. Revisit when scaling or SLA requirements differ |
+| 02 | Rules for intent classification | Six labels and a small dataset; matched rules and negations can be inspected and tested | Avoids the extra cost and availability dependency of a model classifier | A semantic classifier may handle paraphrases and multiple languages better but needs an evaluation dataset. Revisit after measuring intent-quality gaps |
+| 03 | Local BM25 instead of a vector database | No embedding API; compact implementation and explicit tie-breaking | Deterministic retrieval without secrets for five articles | Embeddings or hybrid search may improve semantic recall; this remains unbenchmarked. Revisit with a larger KB and labeled queries |
+| 04 | LiteLLM Core SDK instead of a separate gateway | One provider adapter without another HTTP deployment; Core excludes optional components | Model access remains an implementation detail of one service | A proxy becomes useful for shared routing, quotas, and centralized model access. Core does not include every optional provider dependency |
+| 05 | Natural-language RAG + offline adapter | Free text supports varied wording; schema and quotes make inspection easier | SDK failure does not stop drafting | Extractive-only generation constrains claims more tightly but offers less flexible wording. The selected RAG approach requires review and does not prove grounding |
+| 06 | Trading refusal before the LLM | Predictable behavior independent of keys or providers | Refusal policy is independent of probabilistic generation | LLM-only refusal may look simpler but lacks the same reproducibility. Extend policy for new categories, never by ticket ID |
+| 07 | Backend OIDC + opaque server session | Authlib handles protocol exchange; JavaScript components do not need tokens | Identity is separate from application ownership; self-registration grants no support role | SPA bearer tokens can support other frontend/API clients but change token storage and trust boundaries |
+| 08 | Keycloak instead of a custom password database | Registration, verification, and sign-in belong to a specialized IdP | Adds a Java service and an identity availability dependency; CLI remains independent | Custom authentication may simplify a small demo but adds password lifecycle and recovery work. Keycloak follows the user's explicit preference |
+| 09 | FastAPI + Jinja2 + small JavaScript instead of a SPA | Python-only build, one origin, few forms/pages, no npm tooling | Fewer deployment components and authentication/CORS relationships | React/SPA becomes useful for complex state and UI. Revisit for a rich interactive editor, offline UI, or a separate frontend team |
+| 10 | SQLite WAL and one worker | Transactions and parameterized SQL without an ORM or database service; explicit schema v1 | Fits a local prototype, without load-test evidence; writes remain serialized | PostgreSQL and durable workers become appropriate for replicas, throughput, or HA. WAL does not make SQLite a distributed database |
+| 11 | In-process tasks, semaphore 2, explicit retry | No Redis/Celery; sufficient to demonstrate POST 202 + polling | A crash does not silently trigger another paid model request | No durable dispatch, backpressure, or bounded queue. Real SLAs require job ownership, leases, and an admission limit |
+| 12 | Human review for every reply | The AI result stays unchanged; the published reply is a separate record | Customers receive reviewed replies; escalation is an additional signal | Automatic publication would require a separate measured quality/safety gate. Review itself does not guarantee truth |
+| 13 | Scoped persistent cache, including fallback | Supports repeated tests and avoids repeated SDK calls | Reproduces stored candidates without reuse across customers | A fallback can remain cached after provider recovery. Explicit refresh intentionally permits a new result |
+| 14 | Versioned pins/hashes without adopting the whole Clefio infrastructure | Reuses separation of concerns and provenance without another application's dependencies | Independent clean checkout; excludes retired Teams operations, billing, and financial execution | Direct Clefio gateway integration would require its scope, streaming, and route contracts plus separate qualification |
+| 15 | Mailpit and Keycloak start-dev in Compose | Tests SMTP locally without sending real email | Provides a reproducible development environment; production identity needs separate deployment | Real SMTP, TLS, secrets, backup, and retention require operational configuration |
+
+## Threshold choices
+
+The BM25 relevance fraction of 0.5, grounding overlap of 0.65, confidence weights of 0.5/0.3/0.2, and escalation threshold of 0.6 are v1 code choices. They were not optimized on a statistically significant dataset. Changes should include evaluation fixtures, an error comparison, and a cache/policy version review. A high score never authorizes trading advice.
+
+## Consequences and open questions
+
+- The basic pipeline satisfies the assignment without an LLM. An LLM can improve wording; it does not supply account facts.
+- A source quote does not establish that a paraphrase logically follows from it. `grounded=true` means that the current heuristics passed.
+- A live provider's first result after cache removal can change. The offline path satisfies strict reproducibility across empty caches; probabilistic RAG does not guarantee it. This remains a limitation of model behavior.
+- No quality benchmark, adversarial red-team suite, load test, restore drill, or paid provider smoke test has been performed. Revisit the architecture based on such measurements or new requirements.

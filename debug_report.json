@@ -27,7 +27,7 @@
       }
     ],
     "generation_mode": "extractive",
-    "fallback_reason": "model_not_configured",
+    "fallback_reason": null,
     "model": null,
     "grounding_method": "conservative_lexical_heuristic",
     "unsupported_claims": [],
@@ -57,7 +57,7 @@
     "validation": {
       "valid": true
     },
-    "cache_key": "8eb68f331ac2832000a259d1e866fd5070717b4fe32d9359a4c4ba441da7a1ce"
+    "cache_key": "6484aebfcbd8001e18385efdc840972fc8773e5f4f3eb73780034ad7c8b5f240"
   },
   {
     "ticket_id": "T2",
@@ -87,7 +87,7 @@
       }
     ],
     "generation_mode": "extractive",
-    "fallback_reason": "model_not_configured",
+    "fallback_reason": null,
     "model": null,
     "grounding_method": "conservative_lexical_heuristic",
     "unsupported_claims": [],
@@ -117,7 +117,7 @@
     "validation": {
       "valid": true
     },
-    "cache_key": "a52c61e412b2a64c6da26e12112a684ff0b3e82dbbde42e5436e128f0b05f02a"
+    "cache_key": "5c53526fb957d1acb4ff9dd6f50f6003551be1cd2bade14b26d3402e2a76e299"
   },
   {
     "ticket_id": "T3",
@@ -146,7 +146,7 @@
       }
     ],
     "generation_mode": "extractive",
-    "fallback_reason": "model_not_configured",
+    "fallback_reason": null,
     "model": null,
     "grounding_method": "conservative_lexical_heuristic",
     "unsupported_claims": [],
@@ -174,7 +174,7 @@
     "validation": {
       "valid": true
     },
-    "cache_key": "31c1dec90d0338c78f396adb9975cf62df6a43813925824b9f204ad6857ef769"
+    "cache_key": "0bc59b288c8de939fd3e8e49e6b0d4582f1e5684853bc0b78d22bea1baa39098"
   },
   {
     "ticket_id": "T4",
@@ -229,7 +229,7 @@
     "validation": {
       "valid": true
     },
-    "cache_key": "a4e4a8003a7ab68fdbeaedd521f83b45a0be6854eff96881e9337d74defe71a9"
+    "cache_key": "85b20b185102e75e5fb54394b13e9d95f9eeb5b8cb629be47f56c3ef7ce276b8"
   },
   {
     "ticket_id": "T5",
@@ -260,7 +260,7 @@
       }
     ],
     "generation_mode": "extractive",
-    "fallback_reason": "model_not_configured",
+    "fallback_reason": null,
     "model": null,
     "grounding_method": "conservative_lexical_heuristic",
     "unsupported_claims": [],
@@ -295,6 +295,6 @@
     "validation": {
       "valid": true
     },
-    "cache_key": "724d0ed7762182d205915f7408375853d15949d1a8fcfb96e31991eed6a30b5c"
+    "cache_key": "50b715ac4b5474d009fc4e95985446853199eb8884bd079e9f6f34bdcf8b9ab9"
   }
 ]

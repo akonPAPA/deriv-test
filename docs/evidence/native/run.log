@@ -1,0 +1,17 @@
+$ /Users/aknxpp/deriv-test/.venv/bin/python tools/check_docs.py
+Documentation check: 0 error(s). External URLs and anchors are not checked.
+
+$ /Users/aknxpp/deriv-test/.venv/bin/python main.py --mode offline --output-dir /var/folders/bx/xdjm62dx5z36qjq769fzbsfc0000gq/T/support-validation-rubjtwe5/results --cache /var/folders/bx/xdjm62dx5z36qjq769fzbsfc0000gq/T/support-validation-rubjtwe5/cache.sqlite3
+Wrote 5 validated results and debug_report.json to /var/folders/bx/xdjm62dx5z36qjq769fzbsfc0000gq/T/support-validation-rubjtwe5/results
+
+$ /Users/aknxpp/deriv-test/.venv/bin/python validate.py
+Artifacts valid: 5 tickets. Offline reproducibility passed.
+.......................................................................  [100%]
+=============================== warnings summary ===============================
+tests/test_auth.py:5
+  /Users/aknxpp/deriv-test/tests/test_auth.py:5: AuthlibDeprecationWarning: authlib.jose module is deprecated, please use joserfc instead.
+  It will be compatible before version 2.0.0.
+    from authlib.jose import JsonWebKey, JsonWebToken
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+71 passed, 1 warning in 2.26s

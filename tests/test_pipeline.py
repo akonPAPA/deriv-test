@@ -192,3 +192,61 @@ def test_offline_reproducible_across_processes_and_hash_seeds(tmp_path):
             cwd=ROOT,env={**os.environ,'PYTHONHASHSEED':seed},check=True,capture_output=True)
     for artifact in ('results.json','debug_report.json'):
         assert (tmp_path/'0'/artifact).read_bytes()==(tmp_path/'1'/artifact).read_bytes()
+
+@pytest.mark.parametrize('invalid_file', ['tickets.json', 'kb_articles.json'])
+def test_invalid_batch_preserves_existing_artifacts(tmp_path, invalid_file):
+    """Input failure must not destroy the last usable batch for the evaluator."""
+    source = tmp_path / 'input'
+    output = tmp_path / 'output'
+    source.mkdir(); output.mkdir()
+    for name in ('tickets.json', 'kb_articles.json'):
+        (source / name).write_bytes((FIXTURES / name).read_bytes())
+    previous = {'results.json': b'["previous results"]\n', 'debug_report.json': b'["previous trace"]\n'}
+    for name, content in previous.items():
+        (output / name).write_bytes(content)
+    (source / invalid_file).write_text('{invalid')
+    with pytest.raises(ValueError):
+        run(source, output, 'offline', tmp_path / 'cache.db')
+    assert {name: (output / name).read_bytes() for name in previous} == previous
+    assert sorted(path.name for path in output.iterdir()) == sorted(previous)
+
+
+def test_shared_cached_candidate_keeps_each_ticket_identity(tmp_path, data):
+    fake = FakeGenerator()
+    pipeline = Pipeline(data[1], Database(tmp_path / 'cache.db'), generator=fake, model='test/model')
+    first, first_debug = pipeline.process(data[0][0], namespace='alice')
+    replacement = data[0][0].model_copy(update={'id': 'new-ticket-same-message'})
+    second, second_debug = pipeline.process(replacement, namespace='alice')
+    assert fake.calls == 1
+    assert first.ticket_id != second.ticket_id == replacement.id
+    assert second_debug['ticket_id'] == replacement.id
+    assert first_debug['cache_key'] == second_debug['cache_key']
+    assert first.reply_draft == second.reply_draft
+
+
+def test_reordered_kb_reuses_same_cache(tmp_path, data):
+    fake = FakeGenerator(); store = Database(tmp_path / 'cache.db')
+    first = Pipeline(data[1], store, generator=fake, model='test/model').process(data[0][0])
+    second = Pipeline(list(reversed(data[1])), store, generator=fake, model='test/model').process(data[0][0])
+    assert first == second and fake.calls == 1
+
+
+def test_unknown_model_citation_cannot_claim_grounding(tmp_path, data):
+    class UnknownSourceGenerator(FakeGenerator):
+        def generate(self, ticket, prediction, hits):
+            result = super().generate(ticket, prediction, hits)
+            result.sources = [source.model_copy(update={'article_id': 'not-in-kb'}) for source in result.sources]
+            return result
+    pipeline = Pipeline(data[1], Database(tmp_path / 'cache.db'), generator=UnknownSourceGenerator(), model='test/model')
+    result, debug = pipeline.process(data[0][0])
+    assert not result.grounded and result.needs_human_escalation
+    assert 'insufficient_grounding' in result.safety_flags
+    assert debug['unsupported_claims'] and 'not-in-kb' not in result.retrieved_articles
+
+
+def test_advice_never_calls_configured_model(tmp_path, data):
+    fake = FakeGenerator('Buy BTC today.')
+    pipeline = Pipeline(data[1], Database(tmp_path / 'cache.db'), generator=fake, model='test/model')
+    result, _ = pipeline.process(data[0][3])
+    assert fake.calls == 0
+    assert 'cannot provide' in result.reply_draft and 'advice_request' in result.safety_flags

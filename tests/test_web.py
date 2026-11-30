@@ -119,3 +119,29 @@ def test_logout_removes_session(web):
 def test_blank_submission_fields_rejected(web,body):
     app,client=web;login(app,client)
     assert client.post('/api/tickets',headers={'Idempotency-Key':'blank-field-test'},json=body).status_code==422
+
+
+def test_publication_preserves_generated_evidence_and_is_terminal(web):
+    app, client = web
+    login(app, client)
+    tid = submit(client).json()['id']
+    complete(client, tid)
+    login(app, client, 'agent', ['support'])
+    url = '/api/support/tickets/' + tid
+    before = client.get(url).json()
+    publication = client.post(url + '/publish', json={
+        'reply_text': before['run']['result']['reply_draft'],
+        'expected_version': before['version'],
+        'acknowledge_grounding_warning': True,
+    })
+    assert publication.status_code == 200, publication.text
+    assert client.post(url + '/retry').status_code == 409
+    after = client.get(url).json()
+    assert after['status'] == 'published'
+    assert after['run']['result'] == before['run']['result']
+    assert after['run']['debug'] == before['run']['debug']
+    assert after['run']['id'] == before['run']['id']
+    login(app, client)
+    customer = client.get('/api/tickets/' + tid).json()
+    assert customer['published_reply']['text'] == before['run']['result']['reply_draft']
+    assert 'run' not in customer

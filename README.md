@@ -2,6 +2,12 @@
 
 A small customer-support prototype: self-register, submit a ticket, generate a grounded draft, and have a support agent review and publish the reply. The same Python pipeline also processes the supplied local JSON files without a web server or secrets.
 
+## Engineering documentation
+
+Full engineering documentation: [index](docs/README.md), [architecture](docs/ARCHITECTURE.md), [developer and system designer decision rationale](docs/DECISIONS.md), [inferences from official documentation](docs/SOURCES.md), [requirements comparison](docs/REQUIREMENTS.md), [contracts](docs/CONTRACTS.md), [operations](docs/OPERATIONS.md), [tests and results](docs/TESTING.md), and [documentation workflow](docs/CONTRIBUTING.md).
+
+Check local documentation links with `python tools/check_docs.py`. Record a full offline validation with versions, logs, JUnit and source hashes using `python tools/record_validation.py --output-dir docs/evidence/native`.
+
 ## Run the evaluator pipeline
 
 Use Python **3.12** and a virtual environment:
@@ -81,8 +87,6 @@ flowchart LR
 ```
 
 - **Classification:** bounded request rules over the required six labels. Advice detection runs independently and records conflicting procedural intents.
-The web service loads and indexes the local files at startup; restart it after changing the knowledge base.
-
 - **Retrieval:** local BM25 over weighted titles and bodies; fixed normalization; raw scores; stable article-ID tie-breaking. Return the leader plus up to two positive hits scoring at least half the leader. An unrelated query returns one zero-score candidate with no usable snippets, preserving the required 1–3 IDs while explicitly abstaining.
 - **Generation:** LiteLLM natural-language RAG with extractive fallback. Offline wording uses retrieved sentences and reusable transformations, never full answers keyed by ticket ID. Advice refusal bypasses model generation.
 - **Validation:** strict public schema, known and unique article IDs, finite confidence, quote/source checks, unsupported numbers/deadlines, qualifier/negation checks, and prohibited account/outcome/advice patterns. Unsafe model output is replaced; uncertain prose is retained for agent review with `grounded=false` and escalation.
@@ -118,7 +122,7 @@ Ticket creation and run admission use one short transaction. Generation happens 
 | `POST /api/tickets` | Session + CSRF + `Idempotency-Key`; `{message, language}` |
 | `GET /api/tickets`, `/api/tickets/{id}` | Own tickets, status and published replies only |
 | `GET /api/support/tickets`, `/api/support/tickets/{id}` | Support role, drafts and evidence |
-| `POST /api/support/tickets/{id}/retry` | Support + CSRF; invalidates that generation cache entry |
+| `POST /api/support/tickets/{id}/retry` | Support + CSRF; bypasses cache lookup and stores the new candidate |
 | `POST /api/support/tickets/{id}/publish` | Support + CSRF; `{reply_text, expected_version, acknowledge_grounding_warning}` |
 
 Inaccessible tickets return 404; stale publication and invalid lifecycle transitions return 409. Provider diagnostics and credentials are never returned. Message content is escaped in HTML/JavaScript. The UI polls status instead of exposing model streams. Debug data remains restricted to support. Downloading result JSON does not publish it to a customer.
