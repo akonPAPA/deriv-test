@@ -53,7 +53,7 @@ For native backend development, start only Keycloak and Mailpit, activate the Py
 
 ```bash
 docker compose up -d keycloak mailpit
-uvicorn ticket_service.web:create_app --factory --host 127.0.0.1 --port 8000 --workers 1
+uvicorn ticket_service.web:create_app --factory --host 127.0.0.1 --port 8000 --workers 1 --no-access-log
 ```
 
 Persistent app data lives in `.runtime/` natively or the `support-data` Docker volume. Keycloak has a separate persistent volume. Realm import applies to a new realm; changing `infra/realm.json` does not silently rewrite an existing realm. `docker compose down` preserves both volumes. Do not run multiple application workers against the in-process task scheduler.
@@ -61,6 +61,8 @@ Persistent app data lives in `.runtime/` natively or the `support-data` Docker v
 ## Optional LiteLLM generation
 
 Set `SUPPORT_LLM_MODEL` to a provider/model supported by LiteLLM, and set that provider's standard credential variable in the **server environment**. For Compose, copy `.env.example` to `.env` and add the values there, then restart the application. For native CLI execution, export the variables in your shell. No provider or credential is selected automatically.
+
+This uses the official `litellm-core` distribution (the same `litellm` imports), without the gateway dashboard or optional AWS/Hugging Face dependencies. Providers that require those extras need them installed separately; missing optional dependencies invoke the fallback.
 
 The SDK makes one request with a 20-second timeout, a 1,000-token output ceiling, structured candidate output, temperature zero, and no automatic retries. Models must support the requested output format; unsupported formats, missing keys, provider failures, and malformed responses use the offline fallback. No paid requests are made by the test suite.
 
@@ -79,6 +81,8 @@ flowchart LR
 ```
 
 - **Classification:** bounded request rules over the required six labels. Advice detection runs independently and records conflicting procedural intents.
+The web service loads and indexes the local files at startup; restart it after changing the knowledge base.
+
 - **Retrieval:** local BM25 over weighted titles and bodies; fixed normalization; raw scores; stable article-ID tie-breaking. Return the leader plus up to two positive hits scoring at least half the leader. An unrelated query returns one zero-score candidate with no usable snippets, preserving the required 1–3 IDs while explicitly abstaining.
 - **Generation:** LiteLLM natural-language RAG with extractive fallback. Offline wording uses retrieved sentences and reusable transformations, never full answers keyed by ticket ID. Advice refusal bypasses model generation.
 - **Validation:** strict public schema, known and unique article IDs, finite confidence, quote/source checks, unsupported numbers/deadlines, qualifier/negation checks, and prohibited account/outcome/advice patterns. Unsafe model output is replaced; uncertain prose is retained for agent review with `grounded=false` and escalation.
@@ -91,7 +95,7 @@ The required public result retains exactly eight fields: `ticket_id`, `intent`, 
 
 ## Cache and reproducibility
 
-Generation caching is persistent and scoped by customer (or the separate CLI evaluation namespace). Keys include message/language, complete KB content hash, pipeline/prompt version, configured model, generation mode, and parameters. Update the pipeline/prompt version when changing corresponding behavior. Private generations are never shared across customer accounts.
+Generation caching is persistent and scoped by customer (or the separate CLI evaluation namespace). Keys include message/language, actual classifier output and retrieved context, complete KB content hash, pipeline/prompt version, configured model, generation mode, and parameters. Update the pipeline/prompt version when changing corresponding behavior. Private generations are never shared across customer accounts.
 
 Validated fallbacks are cached too, so a transient outage cannot silently change an identical request later. Retry in the support inbox or use:
 
@@ -171,3 +175,5 @@ erDiagram
         boolean grounding_acknowledged
     }
 ```
+
+The Docker build optionally reads predownloaded wheels from `.wheelhouse/`, which is empty in a clean checkout. Cached wheels are excluded from Git and mounted only during dependency installation; they are not copied into the application image. Without them, pip downloads the pinned packages normally.

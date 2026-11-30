@@ -64,6 +64,7 @@ class Pipeline:
         hits = self.retriever.retrieve(ticket.message)
         key = digest(canonical({'namespace': namespace, 'message': ticket.message, 'language': ticket.language,
             'kb': self.kb_hash, 'version': PIPELINE_VERSION, 'prompt': PROMPT_VERSION, 'model': self.model,
+            'classification': prediction.model_dump(), 'retrieved_context': [h.model_dump() for h in hits],
             'mode': self.mode, 'generator': getattr(self.generator, 'name', None), 'temperature': 0, 'max_tokens': 1000}))
         candidate, rejected = None, []
         cached = None if refresh else self.cache.get(key)

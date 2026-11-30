@@ -114,3 +114,8 @@ def test_logout_removes_session(web):
     assert response.status_code==200
     assert response.json()['redirect'].startswith('http://localhost:18080/realms/support/protocol/openid-connect/logout?')
     assert client.get('/api/tickets').status_code==401
+
+@pytest.mark.parametrize('body',[{'message':'   ','language':'en'},{'message':'Hello','language':'  '}])
+def test_blank_submission_fields_rejected(web,body):
+    app,client=web;login(app,client)
+    assert client.post('/api/tickets',headers={'Idempotency-Key':'blank-field-test'},json=body).status_code==422

@@ -1,8 +1,17 @@
 FROM python:3.12.15-slim
 WORKDIR /app
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
-COPY . .
+RUN --mount=type=bind,source=.wheelhouse,target=/wheels \
+    if ls /wheels/*.whl >/dev/null 2>&1; then \
+      pip install --no-cache-dir --no-index --find-links /wheels -r requirements.txt \
+      || pip install --no-cache-dir --find-links /wheels -r requirements.txt; \
+    else pip install --no-cache-dir -r requirements.txt; fi
+COPY main.py validate.py README.md pytest.ini tickets.json kb_articles.json ./
+COPY ticket_service/ ticket_service/
+COPY templates/ templates/
+COPY static/ static/
+COPY tests/ tests/
+COPY infra/ infra/
 RUN useradd --uid 10001 --create-home support && mkdir -p /app/.runtime && chown -R support:support /app
 USER support
 EXPOSE 8000

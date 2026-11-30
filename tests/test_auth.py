@@ -8,7 +8,7 @@ from main import ROOT
 from ticket_service.settings import Settings
 from ticket_service.web import create_app
 
-@pytest.mark.parametrize('defect',[None,'issuer','audience','nonce','expired','unverified','missing_role'])
+@pytest.mark.parametrize('defect',[None,'issuer','audience','nonce','expired','unverified','unverified_string','malformed_role','missing_role'])
 def test_signed_oidc_exchange(monkeypatch,tmp_path,defect):
     app=create_app(Settings(root=ROOT,database=tmp_path/'web.db',model=''))
     auth=app.state.auth
@@ -33,6 +33,8 @@ def test_signed_oidc_exchange(monkeypatch,tmp_path,defect):
             if defect=='nonce':claims['nonce']='wrong-nonce'
             if defect=='expired':claims['exp']=int(time.time())-100
             if defect=='unverified':claims['email_verified']=False
+            if defect=='unverified_string':claims['email_verified']='false'
+            if defect=='malformed_role':claims['realm_access']={'roles':{'support':True}}
             if defect=='missing_role':claims['realm_access']={'roles':['unrelated']}
             return {'id_token':jwt.encode({'alg':'RS256'},claims,key).decode()}
         async def request(self,*args,**kwargs):

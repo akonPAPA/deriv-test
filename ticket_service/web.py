@@ -12,7 +12,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import Field
+from pydantic import Field, field_validator
 from .auth import Auth
 from .cache import Database
 from .classifier import advice_requested
@@ -27,6 +27,13 @@ log = logging.getLogger(__name__)
 class Submission(StrictModel):
     message: str = Field(min_length=1, max_length=10000)
     language: str = Field(default='en', min_length=1, max_length=20)
+
+    @field_validator('message', 'language')
+    @classmethod
+    def nonblank(cls, value):
+        if not value.strip():
+            raise ValueError('must not be blank')
+        return value.strip()
 
 class Publication(StrictModel):
     reply_text: str = Field(min_length=1, max_length=10000)
@@ -98,7 +105,7 @@ def create_app(settings=None, pipeline=None):
                 conn.execute("UPDATE runs SET status='generating' WHERE id=?", (run_id,))
             try:
                 ticket = Ticket(id=ticket_id, message=record['message'], language=record['language'])
-                result, debug = await asyncio.to_thread(pipeline.process, ticket, record['owner'], refresh)
+                result, debug = await asyncio.to_thread(pipeline.process, ticket, 'customer:' + record['owner'], refresh)
                 with db.connect() as conn:
                     conn.execute("UPDATE runs SET status='completed',result=?,debug=? WHERE id=?", (result.model_dump_json(), canonical(debug), run_id))
                     conn.execute("UPDATE tickets SET status='awaiting_review' WHERE id=? AND version=?", (ticket_id, version))
@@ -175,7 +182,7 @@ def create_app(settings=None, pipeline=None):
         if not body.message.strip():
             raise HTTPException(422, 'Enter a ticket message.')
         idem = request.headers.get('Idempotency-Key', '')
-        if not 8 <= len(idem) <= 128:
+        if not 8 <= len(idem) <= 128 or not idem.strip():
             raise HTTPException(422, 'An idempotency key of 8–128 characters is required.')
         request_hash = digest(canonical(body.model_dump()))
         ticket_id, run_id = str(uuid.uuid4()), str(uuid.uuid4())

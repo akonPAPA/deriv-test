@@ -116,9 +116,11 @@ class Auth:
         claims.validate(leeway=30)
         if claims.get('azp') and claims['azp'] != self.settings.client_id:
             raise ValueError('Unexpected authorized party')
-        if not claims.get('email_verified'):
+        if claims.get('email_verified') is not True:
             raise HTTPException(403, 'Verify your email before using the portal.')
         roles = claims.get('realm_access', {}).get('roles', [])
+        if not isinstance(roles, list) or not all(isinstance(role, str) for role in roles):
+            raise HTTPException(403, 'Invalid application role claims.')
         roles = [r for r in roles if r in ('customer', 'support')]
         if not roles:
             raise HTTPException(403, 'No application role is assigned.')

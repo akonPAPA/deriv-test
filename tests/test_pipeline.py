@@ -7,6 +7,7 @@ from ticket_service.cache import Database
 from ticket_service.classifier import RuleClassifier
 from ticket_service.generation import LiteLLMGenerator, OfflineGenerator
 from ticket_service.pipeline import Pipeline, load_data, validate_result
+from ticket_service.retrieval import LexicalBm25Retriever
 from ticket_service.schemas import GenerationResult, ModelCandidate, ReplySource, Ticket, TicketResult
 
 FIXTURES=Path(__file__).parent/'fixtures'
@@ -159,3 +160,35 @@ def test_advice_refusal_survives_zero_retrieval(pipeline):
     assert result.intent=='trading_advice_request'
     assert 'cannot provide' in result.reply_draft
     assert not result.grounded and result.needs_human_escalation
+
+def test_installed_litellm_sdk_mock_response(monkeypatch,data):
+    """Check the actual locked SDK contract without contacting a model provider."""
+    monkeypatch.setenv('LITELLM_LOCAL_MODEL_COST_MAP','True')
+    from litellm import completion
+    reply='Please check transaction history.'
+    payload=json.dumps({'reply_draft':reply,'sources':[{'sentence':reply,'article_id':'A1','quote':'check transaction history'}]})
+    def mocked(**kwargs):return completion(**kwargs,mock_response=payload)
+    ticket=data[0][0];retriever=LexicalBm25Retriever(data[1])
+    result=LiteLLMGenerator('ollama_chat/test-fixture',completion=mocked).generate(ticket,RuleClassifier().classify(ticket.message),retriever.retrieve(ticket.message))
+    assert result.reply_draft==reply and result.mode=='llm'
+
+def test_changed_retrieval_context_and_prompt_invalidate_cache(tmp_path,data,monkeypatch):
+    fake=FakeGenerator();store=Database(tmp_path/'cache')
+    pipeline=Pipeline(data[1],store,generator=fake,model='test/model')
+    pipeline.process(data[0][0]);assert fake.calls==1
+    original=pipeline.retriever.retrieve
+    monkeypatch.setattr(pipeline.retriever,'retrieve',lambda q:[h.model_copy(update={'score':h.score*.9}) for h in original(q)])
+    pipeline.process(data[0][0]);assert fake.calls==2
+    monkeypatch.setattr('ticket_service.pipeline.PROMPT_VERSION','changed-prompt')
+    pipeline.process(data[0][0]);assert fake.calls==3
+
+def test_offline_reproducible_across_processes_and_hash_seeds(tmp_path):
+    import os
+    import subprocess
+    import sys
+    for index,seed in enumerate(('1','9123')):
+        subprocess.run([sys.executable,str(ROOT/'main.py'),'--mode','offline',
+            '--cache',str(tmp_path/f'{index}.db'),'--output-dir',str(tmp_path/str(index))],
+            cwd=ROOT,env={**os.environ,'PYTHONHASHSEED':seed},check=True,capture_output=True)
+    for artifact in ('results.json','debug_report.json'):
+        assert (tmp_path/'0'/artifact).read_bytes()==(tmp_path/'1'/artifact).read_bytes()
