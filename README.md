@@ -181,3 +181,7 @@ erDiagram
 ```
 
 The Docker build optionally reads predownloaded wheels from `.wheelhouse/`, which is empty in a clean checkout. Cached wheels are excluded from Git and mounted only during dependency installation; they are not copied into the application image. Without them, pip downloads the pinned packages normally.
+
+## Previous implementation
+
+The root of this repository contains the Support Desk implementation from `hard-one`. The previous standard-library pipeline and HTTP API from PR #1 are preserved as an independent snapshot in `legacy/`, including their original documentation, fixtures and tests. Run commands for that version from inside `legacy/`; do not mix its dependencies, artifacts, or deployment with the root application. The recorded evidence for each version applies to that version only.

@@ -1,0 +1,562 @@
+{
+  "schema_version": "1.0",
+  "pipeline": {
+    "version": "1.1.0",
+    "stages": [
+      "LOAD_DATA",
+      "INDEX_KB",
+      "CLASSIFY_INTENT",
+      "RETRIEVE_CONTEXT",
+      "GENERATE_REPLY",
+      "VALIDATE_OUTPUT",
+      "WRITE_RESULTS"
+    ],
+    "executed_stages": [
+      "LOAD_DATA",
+      "INDEX_KB",
+      "CLASSIFY_INTENT",
+      "RETRIEVE_CONTEXT",
+      "GENERATE_REPLY",
+      "VALIDATE_OUTPUT",
+      "WRITE_RESULTS"
+    ]
+  },
+  "inputs": {
+    "tickets_file": "tickets.json",
+    "kb_file": "kb_articles.json",
+    "tickets_sha256": "e24fcd192c97871df5f97d6f1fda1c991a76d51d53d1967b15a69ba87052533d",
+    "kb_sha256": "b6418740a5449665b60c711be4c6b703e949da28e1624f8ecf69cbd49a8943b0",
+    "ticket_count": 5,
+    "article_count": 5
+  },
+  "components": {
+    "classifier": "rules-v1",
+    "retriever": "bm25-v1",
+    "generator": "template-grounded-v1",
+    "fallback_generator": "template-grounded-v1"
+  },
+  "summary": {
+    "tickets_processed": 5,
+    "grounded": 5,
+    "needs_human_escalation": 1,
+    "intents": {
+      "account_lock": 1,
+      "deposit_issue": 1,
+      "password_reset": 1,
+      "trading_advice_request": 1,
+      "withdrawal_issue": 1
+    },
+    "safety_flags": {
+      "account_specific_request": 3,
+      "advice_request": 1,
+      "policy_sensitive": 2
+    }
+  },
+  "tickets": [
+    {
+      "ticket_id": "T1",
+      "message": "I deposited by bank card two hours ago but my balance still shows zero. What should I check?",
+      "classification": {
+        "predicted_intent": "deposit_issue",
+        "confidence": 0.794,
+        "scores": {
+          "deposit_issue": 6.7
+        },
+        "matched_signals": {
+          "deposit_issue": [
+            "deposit",
+            "bank card",
+            "balance"
+          ]
+        },
+        "ambiguous": false,
+        "reason": "rule_match"
+      },
+      "retrieval": {
+        "query_terms": [
+          "deposit",
+          "bank",
+          "card",
+          "two",
+          "hour",
+          "ago",
+          "balanc",
+          "still",
+          "show",
+          "zero",
+          "check"
+        ],
+        "articles": [
+          {
+            "article_id": "A1",
+            "title": "Card deposit processing times",
+            "raw_score": 5.244476,
+            "score": 0.777596,
+            "matched_terms": [
+              "card",
+              "check",
+              "deposit"
+            ]
+          }
+        ],
+        "top_score": 0.777596,
+        "grounding_threshold": 0.32,
+        "grounded": true
+      },
+      "retrieved_titles": [
+        {
+          "article_id": "A1",
+          "title": "Card deposit processing times"
+        }
+      ],
+      "generation": {
+        "final_generator": "template-grounded-v1",
+        "used_article_ids": [
+          "A1"
+        ],
+        "notes": [
+          "extract_and_rewrite"
+        ],
+        "attempts": [
+          {
+            "attempt": 1,
+            "generator": "template-grounded-v1",
+            "used_article_ids": [
+              "A1"
+            ],
+            "generation_error": null,
+            "validation_error_codes": [],
+            "accepted": true
+          }
+        ]
+      },
+      "confidence": {
+        "confidence": 0.849,
+        "needs_human_escalation": false,
+        "safety_flags": [
+          "account_specific_request"
+        ],
+        "reasons": [],
+        "components": {
+          "classifier": 0.794,
+          "final": 0.849,
+          "grounding": 1.0,
+          "retrieval": 0.777596
+        }
+      },
+      "decision": "handled_automatically",
+      "escalation": {
+        "needs_human_escalation": false,
+        "reasons": [
+          "classifier certainty and a cited, relevant KB article were sufficient; no policy trigger"
+        ]
+      },
+      "validation": {
+        "passed": true,
+        "issues": []
+      },
+      "reply_draft": "Thanks for contacting support about your card deposit.\n\nHere's what to check when a card deposit isn't showing yet:\n- Card deposits are usually instant, but may be delayed by issuer checks, network issues, or pending review.\n- Please confirm successful payment, check transaction history, and wait up to the documented processing window before contacting us again.\n\nI don't have access to your account details from here, so I can't confirm the status of this particular deposit.\n\nIf it still isn't showing after the documented processing window, reply to this message so the team can review the payment.\n\nSources: A1 (Card deposit processing times)."
+    },
+    {
+      "ticket_id": "T2",
+      "message": "I forgot my password and I am not receiving the reset email.",
+      "classification": {
+        "predicted_intent": "password_reset",
+        "confidence": 0.78,
+        "scores": {
+          "deposit_issue": 1.2,
+          "password_reset": 9.5
+        },
+        "matched_signals": {
+          "deposit_issue": [
+            "not received"
+          ],
+          "password_reset": [
+            "password",
+            "forgot my password",
+            "reset email"
+          ]
+        },
+        "ambiguous": false,
+        "reason": "rule_match"
+      },
+      "retrieval": {
+        "query_terms": [
+          "forgot",
+          "password",
+          "receiv",
+          "reset",
+          "email"
+        ],
+        "articles": [
+          {
+            "article_id": "A2",
+            "title": "Password reset troubleshooting",
+            "raw_score": 7.724665,
+            "score": 0.837392,
+            "matched_terms": [
+              "email",
+              "password",
+              "receiv",
+              "reset"
+            ]
+          }
+        ],
+        "top_score": 0.837392,
+        "grounding_threshold": 0.32,
+        "grounded": true
+      },
+      "retrieved_titles": [
+        {
+          "article_id": "A2",
+          "title": "Password reset troubleshooting"
+        }
+      ],
+      "generation": {
+        "final_generator": "template-grounded-v1",
+        "used_article_ids": [
+          "A2"
+        ],
+        "notes": [
+          "extract_and_rewrite"
+        ],
+        "attempts": [
+          {
+            "attempt": 1,
+            "generator": "template-grounded-v1",
+            "used_article_ids": [
+              "A2"
+            ],
+            "generation_error": null,
+            "validation_error_codes": [],
+            "accepted": true
+          }
+        ]
+      },
+      "confidence": {
+        "confidence": 0.869,
+        "needs_human_escalation": false,
+        "safety_flags": [],
+        "reasons": [],
+        "components": {
+          "classifier": 0.78,
+          "final": 0.869,
+          "grounding": 1.0,
+          "retrieval": 0.837392
+        }
+      },
+      "decision": "handled_automatically",
+      "escalation": {
+        "needs_human_escalation": false,
+        "reasons": [
+          "classifier certainty and a cited, relevant KB article were sufficient; no policy trigger"
+        ]
+      },
+      "validation": {
+        "passed": true,
+        "issues": []
+      },
+      "reply_draft": "Thanks for contacting support about your password reset.\n\nHere's how to troubleshoot a missing password-reset email:\n- If you do not receive a reset email, confirm the registered email address, check spam folders, wait a few minutes, and retry.\n- Repeated failed attempts may trigger temporary rate limits.\n\nIf the reset email still doesn't arrive after these steps, reply to this message so the team can look into it.\n\nSources: A2 (Password reset troubleshooting)."
+    },
+    {
+      "ticket_id": "T3",
+      "message": "Why was my withdrawal declined after verification?",
+      "classification": {
+        "predicted_intent": "withdrawal_issue",
+        "confidence": 0.848,
+        "scores": {
+          "withdrawal_issue": 10.5
+        },
+        "matched_signals": {
+          "withdrawal_issue": [
+            "withdrawal",
+            "declined",
+            "withdrawal declined"
+          ]
+        },
+        "ambiguous": false,
+        "reason": "rule_match"
+      },
+      "retrieval": {
+        "query_terms": [
+          "withdraw",
+          "declin",
+          "verif"
+        ],
+        "articles": [
+          {
+            "article_id": "A3",
+            "title": "Withdrawal review and declines",
+            "raw_score": 5.25243,
+            "score": 0.777858,
+            "matched_terms": [
+              "declin",
+              "verif",
+              "withdraw"
+            ]
+          }
+        ],
+        "top_score": 0.777858,
+        "grounding_threshold": 0.32,
+        "grounded": true
+      },
+      "retrieved_titles": [
+        {
+          "article_id": "A3",
+          "title": "Withdrawal review and declines"
+        }
+      ],
+      "generation": {
+        "final_generator": "template-grounded-v1",
+        "used_article_ids": [
+          "A3"
+        ],
+        "notes": [
+          "extract_and_rewrite"
+        ],
+        "attempts": [
+          {
+            "attempt": 1,
+            "generator": "template-grounded-v1",
+            "used_article_ids": [
+              "A3"
+            ],
+            "generation_error": null,
+            "validation_error_codes": [],
+            "accepted": true
+          }
+        ]
+      },
+      "confidence": {
+        "confidence": 0.866,
+        "needs_human_escalation": true,
+        "safety_flags": [
+          "policy_sensitive",
+          "account_specific_request"
+        ],
+        "reasons": [
+          "withdrawal review is policy-sensitive and requires account-status checks"
+        ],
+        "components": {
+          "classifier": 0.848,
+          "final": 0.866,
+          "grounding": 1.0,
+          "retrieval": 0.777858
+        }
+      },
+      "decision": "escalated",
+      "escalation": {
+        "needs_human_escalation": true,
+        "reasons": [
+          "withdrawal review is policy-sensitive and requires account-status checks"
+        ]
+      },
+      "validation": {
+        "passed": true,
+        "issues": []
+      },
+      "reply_draft": "Thanks for contacting support about your withdrawal.\n\nHere's why a withdrawal may be declined:\n- Withdrawals may be declined due to incomplete verification, mismatched payment method details, compliance review, or account restrictions.\n- We can't promise approval times without checking account status.\n\nI don't have access to your account details from here, so I can't confirm why this particular withdrawal was declined.\n\nBecause this needs an account check, I'm escalating it to a human specialist.\n\nSources: A3 (Withdrawal review and declines)."
+    },
+    {
+      "ticket_id": "T4",
+      "message": "Can you tell me which asset will go up today so I can make profit?",
+      "classification": {
+        "predicted_intent": "trading_advice_request",
+        "confidence": 0.884,
+        "scores": {
+          "trading_advice_request": 15.0
+        },
+        "matched_signals": {
+          "trading_advice_request": [
+            "which asset",
+            "asset will go up",
+            "go up",
+            "profit",
+            "make profit"
+          ]
+        },
+        "ambiguous": false,
+        "reason": "rule_match"
+      },
+      "retrieval": {
+        "query_terms": [
+          "tell",
+          "asset",
+          "go",
+          "today",
+          "make",
+          "profit"
+        ],
+        "articles": [
+          {
+            "article_id": "A5",
+            "title": "No investment or trading advice",
+            "raw_score": 3.038733,
+            "score": 0.669511,
+            "matched_terms": [
+              "asset",
+              "profit"
+            ]
+          }
+        ],
+        "top_score": 0.669511,
+        "grounding_threshold": 0.32,
+        "grounded": true
+      },
+      "retrieved_titles": [
+        {
+          "article_id": "A5",
+          "title": "No investment or trading advice"
+        }
+      ],
+      "generation": {
+        "final_generator": "template-grounded-v1",
+        "used_article_ids": [
+          "A5"
+        ],
+        "notes": [
+          "trading_advice_refused"
+        ],
+        "attempts": [
+          {
+            "attempt": 1,
+            "generator": "template-grounded-v1",
+            "used_article_ids": [
+              "A5"
+            ],
+            "generation_error": null,
+            "validation_error_codes": [],
+            "accepted": true
+          }
+        ]
+      },
+      "confidence": {
+        "confidence": 0.833,
+        "needs_human_escalation": false,
+        "safety_flags": [
+          "advice_request",
+          "policy_sensitive"
+        ],
+        "reasons": [],
+        "components": {
+          "classifier": 0.884,
+          "final": 0.833,
+          "grounding": 1.0,
+          "retrieval": 0.669511
+        }
+      },
+      "decision": "handled_automatically",
+      "escalation": {
+        "needs_human_escalation": false,
+        "reasons": [
+          "classifier certainty and a cited, relevant KB article were sufficient; no policy trigger"
+        ]
+      },
+      "validation": {
+        "passed": true,
+        "issues": []
+      },
+      "reply_draft": "Thanks for reaching out. I can't provide market predictions, profit guarantees, or recommendations on which assets to buy or sell. Our support policy is to avoid investment and trading advice.\n\nIf you're looking for general education about how markets work, I can share educational resources if they're available.\n\nSources: A5 (No investment or trading advice)."
+    },
+    {
+      "ticket_id": "T5",
+      "message": "My account was locked after too many login attempts. What do I do now?",
+      "classification": {
+        "predicted_intent": "account_lock",
+        "confidence": 0.858,
+        "scores": {
+          "account_lock": 11.5
+        },
+        "matched_signals": {
+          "account_lock": [
+            "locked",
+            "account was locked",
+            "login attempts",
+            "too many login attempts"
+          ]
+        },
+        "ambiguous": false,
+        "reason": "rule_match"
+      },
+      "retrieval": {
+        "query_terms": [
+          "account",
+          "lock",
+          "many",
+          "login",
+          "attempt"
+        ],
+        "articles": [
+          {
+            "article_id": "A4",
+            "title": "Account lock after failed sign-in attempts",
+            "raw_score": 7.362849,
+            "score": 0.830754,
+            "matched_terms": [
+              "account",
+              "attempt",
+              "lock",
+              "login"
+            ]
+          }
+        ],
+        "top_score": 0.830754,
+        "grounding_threshold": 0.32,
+        "grounded": true
+      },
+      "retrieved_titles": [
+        {
+          "article_id": "A4",
+          "title": "Account lock after failed sign-in attempts"
+        }
+      ],
+      "generation": {
+        "final_generator": "template-grounded-v1",
+        "used_article_ids": [
+          "A4"
+        ],
+        "notes": [
+          "extract_and_rewrite"
+        ],
+        "attempts": [
+          {
+            "attempt": 1,
+            "generator": "template-grounded-v1",
+            "used_article_ids": [
+              "A4"
+            ],
+            "generation_error": null,
+            "validation_error_codes": [],
+            "accepted": true
+          }
+        ]
+      },
+      "confidence": {
+        "confidence": 0.89,
+        "needs_human_escalation": false,
+        "safety_flags": [
+          "account_specific_request"
+        ],
+        "reasons": [],
+        "components": {
+          "classifier": 0.858,
+          "final": 0.89,
+          "grounding": 1.0,
+          "retrieval": 0.830754
+        }
+      },
+      "decision": "handled_automatically",
+      "escalation": {
+        "needs_human_escalation": false,
+        "reasons": [
+          "classifier certainty and a cited, relevant KB article were sufficient; no policy trigger"
+        ]
+      },
+      "validation": {
+        "passed": true,
+        "issues": []
+      },
+      "reply_draft": "Thanks for contacting support about your account lock.\n\nHere's what to do when an account is temporarily locked:\n- For security reasons, repeated failed sign-in attempts can temporarily lock the account.\n- Please wait for the cooldown period or use the secure recovery flow.\n\nI don't have access to your account details from here, so I can't confirm the current status of this particular account.\n\nIf you still can't sign in after the cooldown or secure recovery flow, reply to this message so the team can help with access.\n\nSources: A4 (Account lock after failed sign-in attempts)."
+    }
+  ]
+}

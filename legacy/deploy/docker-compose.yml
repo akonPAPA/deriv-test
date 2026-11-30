@@ -1,0 +1,55 @@
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.3.3
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HOSTNAME: http://localhost:8080
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_LOG_LEVEL: info
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./realm-support-tickets.json:/opt/keycloak/data/import/realm-support-tickets.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+      start_period: 20s
+
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    image: support-ticket-api:local
+    environment:
+      API_HOST: 0.0.0.0
+      API_PORT: "8000"
+      KEYCLOAK_ISSUER: http://localhost:8080/realms/support-tickets
+      KEYCLOAK_JWKS_URI: http://keycloak:8080/realms/support-tickets/protocol/openid-connect/certs
+      KEYCLOAK_AUDIENCE: ticket-service
+      KEYCLOAK_AUTHORIZED_PARTIES: ticket-service
+      KEYCLOAK_REQUIRED_ROLE: support-agent
+      KB_PATH: /app/kb_articles.json
+      GENERATOR: template
+    ports:
+      - "${API_PUBLISH_PORT:-8000}:8000"
+    depends_on:
+      keycloak:
+        condition: service_started
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2).read()",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
