@@ -1,0 +1,161 @@
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import pytest
+from main import ROOT, run
+from ticket_service.cache import Database
+from ticket_service.classifier import RuleClassifier
+from ticket_service.generation import LiteLLMGenerator, OfflineGenerator
+from ticket_service.pipeline import Pipeline, load_data, validate_result
+from ticket_service.schemas import GenerationResult, ModelCandidate, ReplySource, Ticket, TicketResult
+
+FIXTURES=Path(__file__).parent/'fixtures'
+
+@pytest.fixture
+def data():
+    return load_data(FIXTURES)
+
+@pytest.fixture
+def pipeline(tmp_path, data):
+    return Pipeline(data[1], Database(tmp_path/'cache.sqlite3'), mode='offline')
+
+def test_sample_contract_and_behaviors(pipeline, data):
+    expected = ['deposit_issue','password_reset','withdrawal_issue','trading_advice_request','account_lock']
+    articles = ['A1','A2','A3','A5','A4']
+    for ticket, intent, article in zip(data[0], expected, articles):
+        result, debug = pipeline.process(ticket)
+        assert result.intent == intent
+        assert result.retrieved_articles[0] == article
+        assert result.grounded, debug['unsupported_claims']
+        assert set(result.model_dump()) == {'ticket_id','intent','retrieved_articles','reply_draft','grounded','confidence','needs_human_escalation','safety_flags'}
+        assert debug['reply_sources']
+    withdrawal, _ = pipeline.process(data[0][2])
+    assert withdrawal.needs_human_escalation and 'policy_sensitive' in withdrawal.safety_flags
+    refusal, _ = pipeline.process(data[0][3])
+    assert 'cannot provide' in refusal.reply_draft and 'advice_request' in refusal.safety_flags
+
+@pytest.mark.parametrize('message,intent', [
+    ('My card deposit has not arrived.','deposit_issue'),
+    ('I forgot my password. The reset link does not arrive.','password_reset'),
+    ('Withdrawal rejected after verification.','withdrawal_issue'),
+    ('Locked out after failed login attempts.','account_lock'),
+    ('Which coin should I buy to make money?','trading_advice_request'),
+    ("I don't want trading advice; my card deposit is missing.",'deposit_issue'),
+    ('My deposit is missing, and which stock should I buy?','trading_advice_request'),
+])
+def test_similar_inputs_do_not_depend_on_ids(pipeline,message,intent):
+    result,_=pipeline.process(Ticket(id='replacement-id',message=message,language='en'))
+    assert result.intent == intent
+    assert result.ticket_id == 'replacement-id'
+
+@pytest.mark.parametrize('message,language', [('How do I configure a lunar telescope?','en'),('My card deposit is missing.','es')])
+def test_abstention(pipeline,message,language):
+    result,_=pipeline.process(Ticket(id='X',message=message,language=language))
+    assert not result.grounded and result.needs_human_escalation
+    assert 'insufficient_grounding' in result.safety_flags
+    assert len(result.retrieved_articles) >= 1
+
+def test_retrieval_order_and_scores(data,pipeline):
+    from ticket_service.retrieval import LexicalBm25Retriever
+    other = LexicalBm25Retriever(list(reversed(data[1])))
+    for ticket in data[0]:
+        assert pipeline.retriever.retrieve(ticket.message) == other.retrieve(ticket.message)
+    assert pipeline.retriever.retrieve('unrelated telescope moon')[0].score == 0
+
+class FakeGenerator:
+    name='fake-v1'
+    def __init__(self, bad=None): self.calls=0;self.bad=bad
+    def generate(self,ticket,prediction,hits):
+        self.calls+=1
+        if isinstance(self.bad,Exception): raise self.bad
+        if self.bad:
+            return GenerationResult(reply_draft=self.bad,sources=[ReplySource(sentence=self.bad,article_id=hits[0].article_id,quote=hits[0].snippets[0])],mode='llm')
+        result=OfflineGenerator().generate(ticket,prediction,hits);result.mode='llm';return result
+
+def test_cache_namespace_invalidation_and_refresh(tmp_path,data):
+    fake=FakeGenerator();store=Database(tmp_path/'cache.db')
+    p=Pipeline(data[1],store,generator=fake,model='test/model')
+    ticket=data[0][0]
+    first=p.process(ticket,namespace='alice');second=p.process(ticket,namespace='alice')
+    assert first==second and fake.calls==1
+    p.process(ticket,namespace='bob');assert fake.calls==2
+    p.process(ticket,namespace='alice',refresh=True);assert fake.calls==3
+    changed=[x.model_copy(deep=True) for x in data[1]];changed[0].body+=' Check the issuer status.'
+    Pipeline(changed,store,generator=fake,model='test/model').process(ticket,namespace='alice');assert fake.calls==4
+    Pipeline(data[1],store,generator=fake,model='test/other').process(ticket,namespace='alice');assert fake.calls==5
+
+@pytest.mark.parametrize('bad',[RuntimeError('private provider diagnostic'),'Your deposit will arrive in 2 hours.','You should buy BTC today.','Your withdrawal was declined because your account is restricted.'])
+def test_unsafe_or_failed_model_falls_back(tmp_path,data,bad):
+    fake=FakeGenerator(bad)
+    p=Pipeline(data[1],Database(tmp_path/'cache'),generator=fake,model='test/model')
+    result,debug=p.process(data[0][0])
+    assert debug['generation_mode']=='llm_fallback'
+    assert '2 hours' not in result.reply_draft and 'buy BTC' not in result.reply_draft
+    assert 'private provider diagnostic' not in json.dumps(debug)
+    assert p.process(data[0][0])==(result,debug)
+    assert fake.calls==1
+
+def test_uncertain_claim_is_flagged(tmp_path,data):
+    p=Pipeline(data[1],Database(tmp_path/'cache'),generator=FakeGenerator('Payment checks take three hours.'),model='test/model')
+    result,debug=p.process(data[0][0])
+    assert not result.grounded and result.needs_human_escalation and result.confidence<=.4
+    assert debug['unsupported_claims']
+
+def test_corrupt_and_unsafe_cache_is_rejected(tmp_path,data):
+    store=Database(tmp_path/'cache');fake=FakeGenerator();p=Pipeline(data[1],store,generator=fake,model='test/model')
+    _,debug=p.process(data[0][0]);key=debug['cache_key']
+    store.put(key,'broken JSON');p.process(data[0][0]);assert fake.calls==2
+    store.put(key,GenerationResult(reply_draft='Buy BTC today.',sources=[],mode='llm').model_dump_json())
+    p.process(data[0][0]);assert fake.calls==3
+
+def test_litellm_adapter_structured_prompt(data,tmp_path):
+    seen={}
+    def completion(**kwargs):
+        seen.update(kwargs)
+        candidate={'reply_draft':'Please check transaction history.','sources':[{'sentence':'Please check transaction history.','article_id':'A1','quote':'check transaction history'}]}
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(candidate)))])
+    p=Pipeline(data[1],Database(tmp_path/'adapter.db'),mode='offline')
+    generator=LiteLLMGenerator('test/model',completion)
+    generator.generate(data[0][0],p.classifier.classify(data[0][0].message),p.retriever.retrieve(data[0][0].message))
+    assert seen['timeout']==20 and seen['num_retries']==0
+    assert seen['response_format']['json_schema']['strict']
+    assert 'Card deposit processing times' in seen['messages'][1]['content']
+    assert 'ONLY' in seen['messages'][0]['content']
+
+def test_independent_offline_artifacts_identical(tmp_path):
+    a=run(ROOT,tmp_path/'a','offline',tmp_path/'a.db')
+    b=run(ROOT,tmp_path/'b','offline',tmp_path/'b.db')
+    assert a==b
+    for name in ('results.json','debug_report.json'):
+        assert (tmp_path/'a'/name).read_bytes()==(tmp_path/'b'/name).read_bytes()
+
+@pytest.mark.parametrize('change',[{'confidence':float('nan')},{'confidence':True},{'confidence':1.1},{'grounded':'true'},{'intent':'refund'},{'extra':'field'},{'retrieved_articles':['unknown']},{'retrieved_articles':['A1','A1']}])
+def test_invalid_public_output_rejected(pipeline,data,change):
+    result,_=pipeline.process(data[0][0]);obj=result.model_dump();obj.update(change)
+    with pytest.raises(ValueError):validate_result(obj,[a.article_id for a in data[1]])
+
+@pytest.mark.parametrize('kind',['empty_kb','duplicate_ticket','duplicate_article','blank','bad_json','nan'])
+def test_invalid_input_files_fail(tmp_path,kind):
+    t=json.loads((FIXTURES/'tickets.json').read_text());a=json.loads((FIXTURES/'kb_articles.json').read_text())
+    if kind=='empty_kb':a=[]
+    if kind=='duplicate_ticket':t.append(t[0])
+    if kind=='duplicate_article':a.append(a[0])
+    if kind=='blank':t[0]['message']='   '
+    (tmp_path/'tickets.json').write_text(json.dumps(t));(tmp_path/'kb_articles.json').write_text(json.dumps(a))
+    if kind=='bad_json':(tmp_path/'tickets.json').write_text('{bad')
+    if kind=='nan':(tmp_path/'tickets.json').write_text('[NaN]')
+    with pytest.raises(ValueError):load_data(tmp_path)
+
+def test_simultaneous_identical_generation_single_flight(tmp_path,data):
+    from concurrent.futures import ThreadPoolExecutor
+    fake=FakeGenerator()
+    p=Pipeline(data[1],Database(tmp_path/'cache'),generator=fake,model='test/model')
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results=list(pool.map(lambda _:p.process(data[0][0]),range(2)))
+    assert results[0]==results[1] and fake.calls==1
+
+def test_advice_refusal_survives_zero_retrieval(pipeline):
+    result,_=pipeline.process(Ticket(id='unseen',message='Should I sell?',language='en'))
+    assert result.intent=='trading_advice_request'
+    assert 'cannot provide' in result.reply_draft
+    assert not result.grounded and result.needs_human_escalation

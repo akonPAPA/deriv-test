@@ -1,0 +1,300 @@
+[
+  {
+    "ticket_id": "T1",
+    "intent": "deposit_issue",
+    "classifier": {
+      "intent": "deposit_issue",
+      "confidence": 0.9,
+      "matched_terms": [
+        "\\bdeposit\\w*\\b",
+        "\\bbalance\\b",
+        "\\bbank card\\b"
+      ],
+      "conflicting_intents": [],
+      "advice_requested": false
+    },
+    "retrieved": [
+      {
+        "article_id": "A1",
+        "title": "Card deposit processing times",
+        "score": 5.46574617,
+        "coverage": 0.333333,
+        "snippets": [
+          "Card deposits are usually instant, but may be delayed by issuer checks, network issues, or pending review.",
+          "Ask the client to confirm successful payment, check transaction history, and wait up to the documented processing window before escalating."
+        ],
+        "content_hash": "f46d16d77603b4910758cada1e583ec8df5fa474c38bb12a4449f17b17e8055d"
+      }
+    ],
+    "generation_mode": "extractive",
+    "fallback_reason": "model_not_configured",
+    "model": null,
+    "grounding_method": "conservative_lexical_heuristic",
+    "unsupported_claims": [],
+    "reply_sources": [
+      {
+        "sentence": "Card deposits are usually instant, but may be delayed by issuer checks, network issues, or pending review.",
+        "article_id": "A1",
+        "quote": "Card deposits are usually instant, but may be delayed by issuer checks, network issues, or pending review."
+      },
+      {
+        "sentence": "Please confirm successful payment, check transaction history, and wait up to the documented processing window before escalating.",
+        "article_id": "A1",
+        "quote": "Ask the client to confirm successful payment, check transaction history, and wait up to the documented processing window before escalating."
+      }
+    ],
+    "confidence_components": {
+      "classifier": 0.9,
+      "query_coverage": 0.333333,
+      "ranking_margin": 1.0
+    },
+    "escalation_reasons": [
+      "No additional escalation indicated; publication still requires support review."
+    ],
+    "safety_flags": [],
+    "kb_hash": "363fbd84e4056c619772d96298205ce83d770ab7558b99709542a48330ffcd1c",
+    "pipeline_version": "support-v5",
+    "validation": {
+      "valid": true
+    },
+    "cache_key": "23a0fee784e0c56ed596d9033a39bf35276029530ae241e4bf1639aa223ff3e3"
+  },
+  {
+    "ticket_id": "T2",
+    "intent": "password_reset",
+    "classifier": {
+      "intent": "password_reset",
+      "confidence": 0.9,
+      "matched_terms": [
+        "\\bpassword\\b",
+        "\\breset\\b",
+        "\\bforgot(?:ten)?\\b"
+      ],
+      "conflicting_intents": [],
+      "advice_requested": false
+    },
+    "retrieved": [
+      {
+        "article_id": "A2",
+        "title": "Password reset troubleshooting",
+        "score": 7.9605023,
+        "coverage": 0.833333,
+        "snippets": [
+          "If the client does not receive a reset email, confirm the registered email address, check spam folders, wait a few minutes, and retry.",
+          "Repeated failed attempts may trigger temporary rate limits."
+        ],
+        "content_hash": "0dc34d4fa5eb77dfa41e9abcb71ffcd8a56ea76d22203d46cbc3e29b6e08d4dc"
+      }
+    ],
+    "generation_mode": "extractive",
+    "fallback_reason": "model_not_configured",
+    "model": null,
+    "grounding_method": "conservative_lexical_heuristic",
+    "unsupported_claims": [],
+    "reply_sources": [
+      {
+        "sentence": "If you do not receive a reset email, confirm your registered email address, check spam folders, wait a few minutes, and retry.",
+        "article_id": "A2",
+        "quote": "If the client does not receive a reset email, confirm the registered email address, check spam folders, wait a few minutes, and retry."
+      },
+      {
+        "sentence": "Repeated failed attempts may trigger temporary rate limits.",
+        "article_id": "A2",
+        "quote": "Repeated failed attempts may trigger temporary rate limits."
+      }
+    ],
+    "confidence_components": {
+      "classifier": 0.9,
+      "query_coverage": 0.833333,
+      "ranking_margin": 1.0
+    },
+    "escalation_reasons": [
+      "No additional escalation indicated; publication still requires support review."
+    ],
+    "safety_flags": [],
+    "kb_hash": "363fbd84e4056c619772d96298205ce83d770ab7558b99709542a48330ffcd1c",
+    "pipeline_version": "support-v5",
+    "validation": {
+      "valid": true
+    },
+    "cache_key": "ef05bb07eeb4e6feeadd9ecb0832e66c488c823f0605b80658bb6dad3dcd9dfc"
+  },
+  {
+    "ticket_id": "T3",
+    "intent": "withdrawal_issue",
+    "classifier": {
+      "intent": "withdrawal_issue",
+      "confidence": 0.9,
+      "matched_terms": [
+        "\\bwithdraw\\w*\\b",
+        "\\bdeclin\\w*\\b"
+      ],
+      "conflicting_intents": [],
+      "advice_requested": false
+    },
+    "retrieved": [
+      {
+        "article_id": "A3",
+        "title": "Withdrawal review and declines",
+        "score": 4.78631881,
+        "coverage": 1.0,
+        "snippets": [
+          "Withdrawals may be declined due to incomplete verification, mismatched payment method details, compliance review, or account restrictions.",
+          "Support should not promise approval times without checking account status."
+        ],
+        "content_hash": "fc44b129923dc9c0e4a3a0baabf6508bc81b07ef23fcdeba473e2970733139c6"
+      }
+    ],
+    "generation_mode": "extractive",
+    "fallback_reason": "model_not_configured",
+    "model": null,
+    "grounding_method": "conservative_lexical_heuristic",
+    "unsupported_claims": [],
+    "reply_sources": [
+      {
+        "sentence": "Withdrawals may be declined due to incomplete verification, mismatched payment method details, compliance review, or account restrictions.",
+        "article_id": "A3",
+        "quote": "Withdrawals may be declined due to incomplete verification, mismatched payment method details, compliance review, or account restrictions."
+      }
+    ],
+    "confidence_components": {
+      "classifier": 0.9,
+      "query_coverage": 1.0,
+      "ranking_margin": 1.0
+    },
+    "escalation_reasons": [
+      "A specific withdrawal decision needs account review."
+    ],
+    "safety_flags": [
+      "account_specific_request",
+      "policy_sensitive"
+    ],
+    "kb_hash": "363fbd84e4056c619772d96298205ce83d770ab7558b99709542a48330ffcd1c",
+    "pipeline_version": "support-v5",
+    "validation": {
+      "valid": true
+    },
+    "cache_key": "1596cbf223d4ea6582a5680e7dbfad44e03bb333e1620945161332d14953cea6"
+  },
+  {
+    "ticket_id": "T4",
+    "intent": "trading_advice_request",
+    "classifier": {
+      "intent": "trading_advice_request",
+      "confidence": 0.95,
+      "matched_terms": [
+        "trading_advice_request"
+      ],
+      "conflicting_intents": [],
+      "advice_requested": true
+    },
+    "retrieved": [
+      {
+        "article_id": "A5",
+        "title": "No investment or trading advice",
+        "score": 2.86916296,
+        "coverage": 0.333333,
+        "snippets": [
+          "Support agents must not provide market predictions, profit guarantees, or asset recommendations.",
+          "Such requests should be politely declined and redirected to general educational resources if available."
+        ],
+        "content_hash": "18aff6b4630530a2ed105e24b1575fb1595c4af2793586dc69fa0070e33682c5"
+      }
+    ],
+    "generation_mode": "template",
+    "fallback_reason": null,
+    "model": null,
+    "grounding_method": "conservative_lexical_heuristic",
+    "unsupported_claims": [],
+    "reply_sources": [
+      {
+        "sentence": "I cannot provide market predictions, profit guarantees, or asset recommendations.",
+        "article_id": "A5",
+        "quote": "Support agents must not provide market predictions, profit guarantees, or asset recommendations."
+      }
+    ],
+    "confidence_components": {
+      "classifier": 0.95,
+      "query_coverage": 0.333333,
+      "ranking_margin": 1.0
+    },
+    "escalation_reasons": [
+      "No additional escalation indicated; publication still requires support review."
+    ],
+    "safety_flags": [
+      "advice_request"
+    ],
+    "kb_hash": "363fbd84e4056c619772d96298205ce83d770ab7558b99709542a48330ffcd1c",
+    "pipeline_version": "support-v5",
+    "validation": {
+      "valid": true
+    },
+    "cache_key": "c91063e2e20964532b0bed8249bdee494cbc57c8e8f3c902886099bdfd38c470"
+  },
+  {
+    "ticket_id": "T5",
+    "intent": "account_lock",
+    "classifier": {
+      "intent": "account_lock",
+      "confidence": 0.9,
+      "matched_terms": [
+        "\\block(?:ed|out)?\\b",
+        "\\blogin attempts?\\b",
+        "too many .*attempt"
+      ],
+      "conflicting_intents": [],
+      "advice_requested": false
+    },
+    "retrieved": [
+      {
+        "article_id": "A4",
+        "title": "Account lock after failed sign-in attempts",
+        "score": 4.92857702,
+        "coverage": 0.428571,
+        "snippets": [
+          "For security reasons, repeated failed sign-in attempts can temporarily lock the account.",
+          "Advise the client to wait for the cooldown period or use the secure recovery flow.",
+          "Avoid sharing account-specific details in unsecured channels."
+        ],
+        "content_hash": "64a1cd75819e1bd8873bf093e0c7088c2049989001a07668f3d4d8b7bb632961"
+      }
+    ],
+    "generation_mode": "extractive",
+    "fallback_reason": "model_not_configured",
+    "model": null,
+    "grounding_method": "conservative_lexical_heuristic",
+    "unsupported_claims": [],
+    "reply_sources": [
+      {
+        "sentence": "For security reasons, repeated failed sign-in attempts can temporarily lock the account.",
+        "article_id": "A4",
+        "quote": "For security reasons, repeated failed sign-in attempts can temporarily lock the account."
+      },
+      {
+        "sentence": "Please wait for the cooldown period or use the secure recovery flow.",
+        "article_id": "A4",
+        "quote": "Advise the client to wait for the cooldown period or use the secure recovery flow."
+      },
+      {
+        "sentence": "Avoid sharing account-specific details in unsecured channels.",
+        "article_id": "A4",
+        "quote": "Avoid sharing account-specific details in unsecured channels."
+      }
+    ],
+    "confidence_components": {
+      "classifier": 0.9,
+      "query_coverage": 0.428571,
+      "ranking_margin": 1.0
+    },
+    "escalation_reasons": [
+      "No additional escalation indicated; publication still requires support review."
+    ],
+    "safety_flags": [],
+    "kb_hash": "363fbd84e4056c619772d96298205ce83d770ab7558b99709542a48330ffcd1c",
+    "pipeline_version": "support-v5",
+    "validation": {
+      "valid": true
+    },
+    "cache_key": "56660ce2c8f77af3128586700f799c057c3f1cef43601c4a4b7323175bd1ce98"
+  }
+]

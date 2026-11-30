@@ -1,0 +1,12 @@
+{% extends 'base.html' %}{% block title %}{{ 'Review inbox' if support else 'My tickets' }} · Support Desk{% endblock %}
+{% block content %}
+<div id="app" data-support="{{ 'true' if support else 'false' }}" data-csrf="{{ user.csrf }}"></div>
+<section class="page-heading"><div><p class="section-label">{{ 'SUPPORT WORKSPACE' if support else 'YOUR SUPPORT' }}</p><h1>{{ 'Review inbox' if support else 'How can we help?' }}</h1><p>{{ 'Review the evidence. Make the reply yours.' if support else 'Send a question and follow the conversation.' }}</p></div><span class="account-indicator">{{ 'Support agent' if support else 'Customer account' }}</span></section>
+<div id="notification" role="status" aria-live="polite"></div>
+<div class="workspace {{ 'support-workspace' if support else '' }}">
+<aside class="ticket-list"><div class="list-heading"><h2>{{ 'Tickets' if support else 'Your tickets' }}</h2><span id="ticket-count">0</span></div><div id="ticket-list"><p class="empty">Loading tickets…</p></div></aside>
+<section class="detail-panel"><div id="detail" aria-live="polite">
+{% if support %}<div class="empty-detail"><span aria-hidden="true">↖</span><h2>A second look makes the difference.</h2><p>Select a ticket to review its draft and source evidence.</p></div>{% else %}<div class="compose"><h2>Start a new ticket</h2><p>A few details help us find the right next step.</p><form id="ticket-form"><label for="message">What do you need help with?</label><textarea id="message" name="message" maxlength="10000" required rows="8" placeholder="Tell us what happened and what you have already tried…"></textarea><p class="hint">Please leave out passwords, card numbers, and other sensitive details.</p><button id="submit-ticket" type="submit">Send ticket <span aria-hidden="true">↗</span></button></form></div>{% endif %}
+</div></section></div>
+{% if not support %}<button class="button secondary new-ticket" id="new-ticket">Write a new ticket</button>{% endif %}
+{% endblock %}
